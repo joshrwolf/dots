@@ -51,6 +51,10 @@ depends = ["doctor:platform"]
 # The rustc on PATH must be the one rust-toolchain.toml pins (rustup's proxy).
 run = ["mise doctor", "mise ls --current", "rustup show active-toolchain", 'want=$(sed -n "s/^channel = \"\(.*\)\"/\1/p" rust-toolchain.toml) && have=$(rustc --version | cut -d" " -f2) && test "$have" = "$want" || { echo "rustc $have on PATH ($(command -v rustc)) is not the rust-toolchain.toml pin $want" >&2; exit 1; }', "cargo clippy --version", "cargo fmt --version", "cc --version"]
 
+[tasks.audit]
+description = "Known vulnerabilities in the repository's and this machine's mise tools (OSV.dev)"
+run = "mise audit"
+
 [tasks."doctor:platform"]
 skip_if = 'test "$(uname -s)" != Darwin'
 run = "xcrun --show-sdk-path"

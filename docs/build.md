@@ -19,6 +19,10 @@ The SDK lock supports macOS arm64. Checks need rustup and the installed
 Claude host; full acceptance also needs a Pi host matching the Pi release pinned
 in `src/pi-kit`. Host applications keep their own installers and runtime state.
 
+`mise run audit` looks up the repository's and this machine's mise tools in
+OSV.dev and fails on any known advisory; it needs the network, so it is not
+part of `check`. `mise upgrade --vulnerable` updates the affected tools.
+
 User commands have no build step. Check and verify never activate against your real home; provider-free tests do not prove live-model compatibility.
 
 ## Check and verify
