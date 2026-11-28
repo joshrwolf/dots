@@ -15,7 +15,7 @@ node = "26.13.1"
 pnpm = "12.23.0"
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
 "aqua:neovim/neovim" = "0.12.6"
-"aqua:max-sixty/worktrunk" = "0.81.0"
+"aqua:max-sixty/worktrunk" = "0.83.0"
 
 [monorepo]
 config_roots = ["home", "src/*", "src/claude/*", "private/src/*"]

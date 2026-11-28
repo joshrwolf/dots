@@ -3,14 +3,14 @@
 lockfile_version = 3
 
 [[tools."aqua:max-sixty/worktrunk"]]
-version = "0.81.0"
+version = "0.83.0"
 backend = "aqua:max-sixty/worktrunk"
-specifiers = ["0.81.0"]
+specifiers = ["0.83.0"]
 
 [tools."aqua:max-sixty/worktrunk"."platforms.macos-arm64"]
-checksum = "sha256:b9c3f2f8071554cf88500466d65d35e18ad5edad5762479a1f14bcddd5ab7882"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.81.0/worktrunk-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/660537046"
+checksum = "sha256:5e489089672b553b6277595875ef3479df011755153021c84def90eddaeef7b8"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.83.0/worktrunk-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/776207071"
 provenance = "cosign"
 
 [[tools."aqua:neovim/neovim"]]
