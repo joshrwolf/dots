@@ -104,6 +104,8 @@ create index if not exists events_worker on events(worker, seq);
 
 /** `pragma user_version` of the schema above; migrate() brings older files to it. */
 const SCHEMA_VERSION = 1;
+/** How stale a liveness sweep may be before the next read repeats it. */
+const SWEEP_MS = 1000;
 
 /**
  * Brings an existing registry to SCHEMA_VERSION in one transaction. Unversioned
@@ -166,6 +168,8 @@ export class Registry {
   private readonly trimEvents;
   private readonly forgetStmts;
   private closed = false;
+  /** When the last process-liveness sweep ran; one view refresh reads many rows. */
+  private sweptAt = Number.NEGATIVE_INFINITY;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -299,8 +303,16 @@ export class Registry {
     return this.childrenStmt.all(parent) as unknown as RegistryRow[];
   }
 
-  /** Mark live rows owned by dead processes as lost. One signal-0 per distinct owner pid. */
+  /**
+   * Mark live rows owned by dead processes as lost. One signal-0 per distinct
+   * owner pid; with the real process table, at most once per SWEEP_MS.
+   */
   sweep(alive: (pid: number) => boolean = processAlive): number {
+    if (alive === processAlive) {
+      const now = Date.now();
+      if (now - this.sweptAt < SWEEP_MS) return 0;
+      this.sweptAt = now;
+    }
     const pids = (this.livePidsStmt.all() as {pid: number}[]).map(r => r.pid);
     const dead = pids.filter(pid => !alive(pid));
     let marked = 0;

@@ -80,7 +80,11 @@ export type WorkerEvent =
   | {readonly type: 'compaction_start'}
   | {
       readonly type: 'compaction_end';
-      readonly result?: {readonly estimatedTokensAfter?: number};
+      readonly result?: {
+        readonly estimatedTokensAfter?: number;
+        /** The summarization request's usage, as an assistant message reports it. */
+        readonly usage?: unknown;
+      };
     }
   | {
       readonly type: 'auto_retry_start';
@@ -212,10 +216,18 @@ function event(record: Fields): WorkerEvent | undefined {
     case 'compaction_start':
       return {type: 'compaction_start'};
     case 'compaction_end': {
-      const after = count(fields(record.result)?.estimatedTokensAfter);
+      const result = fields(record.result);
+      const after = count(result?.estimatedTokensAfter);
       return {
         type: 'compaction_end',
-        ...(after === undefined ? {} : {result: {estimatedTokensAfter: after}}),
+        ...(result
+          ? {
+              result: {
+                ...(after === undefined ? {} : {estimatedTokensAfter: after}),
+                ...(result.usage === undefined ? {} : {usage: result.usage}),
+              },
+            }
+          : {}),
       };
     }
     case 'auto_retry_start':
@@ -314,7 +326,7 @@ interface Pending {
   readonly command: string;
   readonly resolve: (data: unknown) => void;
   readonly reject: (error: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** Correlates commands with their responses, with an acknowledgement deadline per command. */
@@ -329,23 +341,31 @@ export class Requests {
     this.timeoutMs = timeoutMs;
   }
 
-  /** Writes `command` with a fresh id and resolves with its success data. `write` reports asynchronous write failures through `fail`. */
+  /**
+   * Writes `command` with a fresh id and resolves with its success data.
+   * `write` reports asynchronous write failures through `fail`. A command
+   * sent without a deadline waits until it is answered or the process ends.
+   */
   send(
     command: WorkerCommand,
     write: (line: string, fail: (error: Error) => void) => void,
+    deadline: 'default' | 'none' = 'default',
   ): Promise<unknown> {
     const id = `${this.prefix}${++this.sequence}`;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () =>
-          this.settle(
-            id,
-            new Error(
-              `worker ${command.type} acknowledgement timed out after ${this.timeoutMs}ms`,
-            ),
-          ),
-        this.timeoutMs,
-      );
+      const timer =
+        deadline === 'none'
+          ? undefined
+          : setTimeout(
+              () =>
+                this.settle(
+                  id,
+                  new Error(
+                    `worker ${command.type} acknowledgement timed out after ${this.timeoutMs}ms`,
+                  ),
+                ),
+              this.timeoutMs,
+            );
       this.pending.set(id, {command: command.type, resolve, reject, timer});
       try {
         write(`${JSON.stringify({...command, id})}\n`, error =>

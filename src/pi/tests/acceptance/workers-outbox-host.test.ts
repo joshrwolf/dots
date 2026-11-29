@@ -49,10 +49,12 @@ async function setup() {
   const requests: TranscriptContext[] = [];
   const errors: unknown[] = [];
   const wait = gate();
+  const summary = gate();
+  let summaries = 0;
   let pi!: ExtensionAPI;
   let delivery!: WorkerDelivery;
   const settings = host.SettingsManager.inMemory({
-    compaction: {enabled: false},
+    compaction: {enabled: false, keepRecentTokens: 1},
     retry: {enabled: false},
     cacheWarming: 'off',
   });
@@ -114,7 +116,13 @@ async function setup() {
     ],
     streamSimple(model, context) {
       const stream = ai.createAssistantMessageEventStream();
-      requests.push(structuredClone(context));
+      const first = context.messages[0];
+      const summarizing =
+        first?.role === 'system' &&
+        typeof first.content === 'string' &&
+        first.content.startsWith('You are a context summarization assistant');
+      if (summarizing) summaries++;
+      else requests.push(structuredClone(context));
       const blocked =
         JSON.stringify(context.messages).includes('blocked request') &&
         !context.messages.some(
@@ -132,7 +140,12 @@ async function setup() {
               arguments: {},
             },
           ]
-        : [{type: 'text', text: 'owner acknowledged results'}];
+        : [
+            {
+              type: 'text',
+              text: summarizing ? 'fixture summary' : 'owner acknowledged results',
+            },
+          ];
       const message: AssistantMessage = {
         role: 'assistant',
         content,
@@ -150,11 +163,13 @@ async function setup() {
           cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
         },
       };
-      queueMicrotask(() => {
+      const respond = () => {
         stream.push({type: 'start', partial: message});
         stream.push({type: 'done', reason, message});
         stream.end();
-      });
+      };
+      if (summarizing) void summary.promise.then(respond);
+      else queueMicrotask(respond);
       return stream;
     },
   });
@@ -179,8 +194,11 @@ async function setup() {
     delivery,
     requests,
     wait,
+    summary,
+    summaries: () => summaries,
     async close() {
       wait.release();
+      summary.release();
       await session.abort();
       await session.extensionRunner.emit({
         type: 'session_shutdown',
@@ -280,6 +298,43 @@ test(
         JSON.stringify(messages(h.session)[0]),
         /Final w-after-abort/,
       );
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
+  'pinned host holds a completion during manual compaction and delivers it once compaction ends',
+  {timeout: 20_000},
+  async () => {
+    const h = await setup();
+    try {
+      for (const text of ['one', 'two', 'three'])
+        await h.session.prompt(`${text} `.repeat(200));
+      const before = h.requests.length;
+      const compaction = h.session.compact();
+      await until(() => h.summaries() === 1);
+      h.delivery.outbox.offer(item('w-during'));
+      await sleep(400);
+      assert.equal(
+        h.requests.length,
+        before,
+        'no parent turn starts while the summary is pending',
+      );
+      h.summary.release();
+      await compaction;
+      await until(
+        () =>
+          h.requests.length === before + 1 &&
+          !h.session.isStreaming &&
+          !h.delivery.outbox.hasPending(),
+      );
+      assert.match(
+        JSON.stringify(h.requests.at(-1)?.messages),
+        /Final w-during/,
+      );
+      assert.equal(messages(h.session).length, 1);
     } finally {
       await h.close();
     }

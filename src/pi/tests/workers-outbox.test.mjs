@@ -731,3 +731,79 @@ test('cost totals are provider-billed only while every counted part is', () => {
   const unpriced = {cost: 0.5, costBilled: true};
   assert.equal(addCost(unpriced, reading(undefined)), unpriced);
 });
+
+test('an idle flush waits while Pi is busy without a run, then rechecks', t => {
+  const callbacks = [];
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+    const timer = {delay};
+    callbacks.push([timer, callback]);
+    return timer;
+  });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const {entries, pi} = branch();
+  const delivered = [];
+  let ready = 'later';
+  const outbox = bound(
+    new CompletionOutbox(
+      pi,
+      (message, fresh) => delivered.push({message, fresh}),
+      () => ready,
+    ),
+    entries,
+  );
+  outbox.offer(item('w-one', 'Answer during compaction'));
+  const [, first] = callbacks.shift();
+  first();
+  assert.equal(delivered.length, 0, 'nothing starts a run during compaction');
+  assert.equal(callbacks.length, 1, 'a later check is armed');
+  ready = true;
+  const [timer, second] = callbacks.shift();
+  assert.ok(timer.delay > 100, 'the recheck is a slow poll, not a spin');
+  second();
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].fresh, true);
+  outbox.close();
+});
+
+test('results replayed from another branch arrive without starting a turn', () => {
+  const {entries, pi} = branch();
+  const outbox = bound(
+    new CompletionOutbox(pi, () => {}, () => false),
+    entries,
+  );
+  outbox.offer(item('w-one', 'Seen on the old branch'));
+  outbox.close();
+  // The new branch does not contain the journal entry.
+  const moved = bound(
+    new CompletionOutbox(pi, () => {}, () => false),
+    entries,
+    [],
+  );
+  const replay = moved.draft();
+  assert.match(replay.content, /from another branch/);
+  assert.equal(replay.fresh, false);
+  moved.close();
+  const mixed = bound(
+    new CompletionOutbox(pi, () => {}, () => false),
+    entries,
+    [],
+  );
+  mixed.offer(item('w-two', 'New result'));
+  assert.equal(mixed.draft().fresh, true, 'a new result still wakes');
+  mixed.close();
+});
+
+test('a large batch names a bounded number of results and counts the rest', () => {
+  const {entries, pi} = branch();
+  const outbox = bound(
+    new CompletionOutbox(pi, () => {}, () => false),
+    entries,
+  );
+  for (let index = 0; index < 35; index++)
+    outbox.offer(item(`w-${index}`, `Answer ${index}`));
+  const draft = outbox.draft();
+  assert.equal(draft.details.deliveryIds.length, 35);
+  assert.equal(draft.content.match(/full text: worker_status/g).length, 30);
+  assert.match(draft.content, /5 more not listed/);
+  outbox.close();
+});

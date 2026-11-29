@@ -34,6 +34,8 @@ process.stdin.on("data", (chunk) => {
     const cmd = JSON.parse(line);
     const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
     if (cmd.type === "prompt" && cmd.message === "ignore") continue;
+    if (cmd.type === "prompt" && cmd.message === "silence") { global.silent = true; continue; }
+    if (global.silent) continue;
     if (cmd.type === "prompt" && cmd.message === "fail") {
       out({ id: cmd.id, type: "response", command: cmd.type, success: false, error: "Prompt rejected" });
     } else if (cmd.type === "prompt" && cmd.message === "odd") {
@@ -155,7 +157,7 @@ test('protocol: correlation, LF-only framing, ui request/response, settle, order
   }
 });
 
-test('RPC acknowledgement deadlines clean up and close preempts pending commands', async t => {
+test('RPC deadlines bound commands but not a prompt in preflight; close preempts both', async t => {
   const {dir, cli} = fakePi();
   const child = new PiProcess({
     cwd: dir,
@@ -168,16 +170,27 @@ test('RPC acknowledgement deadlines clean up and close preempts pending commands
     // the mocked deadline below is under test.
     await child.state();
     t.mock.timers.enable({apis: ['setTimeout']});
-    const expired = assert.rejects(
-      child.prompt('ignore'),
-      /prompt acknowledgement timed out/,
+    // Pi acknowledges a prompt after its preflight, which may compact first.
+    let prompted = 'pending';
+    const preflight = child.prompt('silence').then(
+      () => (prompted = 'answered'),
+      error => {
+        prompted = 'rejected';
+        throw error;
+      },
     );
-    t.mock.timers.tick(30_000);
+    const expired = assert.rejects(
+      child.state(),
+      /get_state acknowledgement timed out/,
+    );
+    t.mock.timers.tick(60_000);
     await expired;
-    assert.ok((await child.state()).sessionFile);
-    const pending = assert.rejects(child.prompt('ignore'), /closing/);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(prompted, 'pending', 'a prompt has no acknowledgement deadline');
+    const pending = assert.rejects(preflight, /closing/);
     const close = child.close(100);
     assert.equal(child.close(100), close, 'close owns one shutdown timer');
+    t.mock.timers.tick(100);
     await Promise.all([pending, close]);
   } finally {
     await child.close(100);
@@ -517,6 +530,7 @@ test('blocking waits are offered only outside the interactive TUI', async () => 
       mode,
       hasUI: mode === 'tui',
       ui: {setStatus() {}, setWidget() {}, notify() {}},
+      isIdle: () => true,
       sessionManager: {
         getBranch: () => [],
         getEntries: () => [],

@@ -30,8 +30,6 @@ export function assistantResponse(
   const parts = Array.isArray(record.content) ? record.content.map(fields) : [];
   const usage = fields(record.usage);
   const tokens = usage?.totalTokens;
-  const costs = fields(usage?.cost);
-  const cost = costs?.total;
   return {
     stopReason: record.stopReason,
     text: parts
@@ -52,10 +50,19 @@ export function assistantResponse(
     ...(typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0
       ? {tokens}
       : {}),
-    ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
-      ? {cost, ...(costs?.totalFromProvider === true ? {costBilled: true} : {})}
-      : {}),
+    ...usageCost(usage),
   };
+}
+
+/** The cost a Pi usage record reports: an assistant message's, or a compaction's. */
+export function usageCost(
+  usage: unknown,
+): Pick<AssistantReading, 'cost' | 'costBilled'> {
+  const costs = fields(fields(usage)?.cost);
+  const cost = costs?.total;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
+    ? {cost, ...(costs?.totalFromProvider === true ? {costBilled: true} : {})}
+    : {};
 }
 
 export type SettledOutcome =

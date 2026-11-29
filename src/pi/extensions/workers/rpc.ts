@@ -106,17 +106,25 @@ export class PiProcess {
     return () => this.exitListeners.delete(listener);
   }
 
-  /** Starts an idle child, or with `steer` steers a busy one; Pi decides atomically. */
+  /**
+   * Starts an idle child, or with `steer` steers a busy one; Pi decides
+   * atomically. Pi acknowledges only after the run's preflight, which can
+   * compact a large context first, so the acknowledgement has no deadline:
+   * it ends with an answer, the process, or `close`.
+   */
   async prompt(
     message: string,
     streamingBehavior?: 'steer',
   ): Promise<Disposition> {
     return decodeDisposition(
-      await this.send({
-        type: 'prompt',
-        message,
-        ...(streamingBehavior ? {streamingBehavior} : {}),
-      }),
+      await this.send(
+        {
+          type: 'prompt',
+          message,
+          ...(streamingBehavior ? {streamingBehavior} : {}),
+        },
+        'none',
+      ),
     );
   }
 
@@ -160,15 +168,22 @@ export class PiProcess {
     return this.closing;
   }
 
-  private send(command: WorkerCommand): Promise<unknown> {
+  private send(
+    command: WorkerCommand,
+    deadline: 'default' | 'none' = 'default',
+  ): Promise<unknown> {
     const stdin = this.child?.stdin;
     if (this.closing || !stdin?.writable)
       return Promise.reject(new Error('pi process is not running'));
-    return this.requests.send(command, (line, fail) => {
-      stdin.write(line, error => {
-        if (error) fail(asError(error));
-      });
-    });
+    return this.requests.send(
+      command,
+      (line, fail) => {
+        stdin.write(line, error => {
+          if (error) fail(asError(error));
+        });
+      },
+      deadline,
+    );
   }
 
   private read(value: unknown): void {

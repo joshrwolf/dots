@@ -77,6 +77,7 @@ function harness(cwd, entries = []) {
     model: fixtureModel,
     thinkingLevel: 'off',
     scopedModels: [{model: fixtureModel}],
+    isIdle: () => true,
     sessionManager: {
       getBranch: () => entries,
       getEntries: () => entries,

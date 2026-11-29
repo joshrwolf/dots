@@ -91,6 +91,7 @@ import {rexDo} from '../rex/index.ts';
 import {
   addCost,
   assistantResponse,
+  usageCost,
   settledOutcome,
   type AssistantResponse,
 } from './outcome.ts';
@@ -628,6 +629,19 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
   };
   const subtree = (worker: Worker) =>
     withRegistry(r => r.subtree(worker.id, Date.now(), STALL_MS));
+  /**
+   * Whether a worker's own workers may still run. They run only while its
+   * process does: closing a process ends its workers through its shutdown.
+   * An unreadable registry (contention) is not an empty subtree.
+   */
+  const descendantsMayRun = (worker: Worker): boolean => {
+    if (!worker.process) return false;
+    const tree = subtree(worker);
+    return tree === undefined ? registry !== undefined : tree.live > 0;
+  };
+  /** Live descendants for display; zero when the worker has no process to own any. */
+  const liveDescendants = (worker: Worker): number =>
+    worker.process ? (subtree(worker)?.live ?? 0) : 0;
 
   // A settled worker's process closes once nothing depends on it. Closing ends
   // the child's own workers through its shutdown, so a worker whose
@@ -653,7 +667,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     if (!child || live(worker) || !owned(worker) || shuttingDown) return;
     inOrder(worker, async () => {
       if (worker.process !== child || live(worker)) return;
-      if ((subtree(worker)?.live ?? 0) > 0) {
+      if (descendantsMayRun(worker)) {
         held.add(worker);
         syncTicker();
         return;
@@ -678,7 +692,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
         unhold(worker);
         continue;
       }
-      if ((subtree(worker)?.live ?? 0) > 0) {
+      if (descendantsMayRun(worker)) {
         drained.delete(worker);
         continue;
       }
@@ -789,7 +803,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       }))
       .sort(attentionOrder);
     return own.flatMap(({worker: w, ...row}): WidgetRow[] => {
-      const children = descendantRows(row.id, 1, now);
+      const children = w.process ? descendantRows(row.id, 1, now) : [];
       if (!live(w)) {
         if (children.length)
           return [
@@ -876,7 +890,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       ? []
       : [...workers.values()].filter(owned).flatMap(w => {
           const own = live(w);
-          const descendants = own ? 0 : (subtree(w)?.live ?? 0);
+          const descendants = own ? 0 : liveDescendants(w);
           if (!own && descendants === 0) return [];
           const message =
             w.state === 'asking'
@@ -989,10 +1003,12 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       return;
     }
     // Questions and failures cannot wait for the ordinary completion hold.
-    pi.sendMessage(
-      {customType: 'dots.worker.event', content, display: true, details},
-      {triggerTurn: delivery.canWake(), deliverAs: 'steer'},
-    );
+    delivery.send({
+      customType: 'dots.worker.event',
+      content,
+      display: true,
+      details,
+    });
   };
 
   /**
@@ -1062,6 +1078,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     return worker.question;
   };
 
+  /** Workers whose spawn is still starting; the spawn call reports their failures. */
+  const starting = new WeakSet<Worker>();
   const attach = (worker: Worker, child: PiProcess) => {
     worker.question = undefined;
     worker.questions = [];
@@ -1081,7 +1099,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
         worker.state = 'failed';
         worker.error = `pi exited unexpectedly; last stderr: ${child.stderr.slice(-3).join('').trim().slice(-500)}`;
         save(worker);
-        notify(worker, 'failed', worker.error);
+        if (!starting.has(worker)) notify(worker, 'failed', worker.error);
       }
     });
   };
@@ -1146,6 +1164,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       case 'compaction_end':
         worker.phase = undefined;
         worker.contextTokens = record.result?.estimatedTokensAfter ?? null;
+        // Summarizing is billed like any response.
+        Object.assign(worker, addCost(worker, usageCost(record.result?.usage)));
         worker.lastEventAt = Date.now();
         widget();
         return;
@@ -1213,7 +1233,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
         const response = worker.lastResponse;
         inOrder(worker, async () => {
           if (worker.process === child && worker.generation === generation)
-            await settle(worker, record.aborted, response);
+            settle(worker, record.aborted, response);
         }).catch((error: unknown) => {
           if (
             shuttingDown ||
@@ -1286,7 +1306,9 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       worker.compactAt = usage.compactAt;
       worker.compactions = usage.compactions;
       withRegistry(r => r.recordContext(worker.id, usage, Date.now()));
-      save(worker);
+      // Every child turn reports; the next state change persists these fields.
+      observe(worker);
+      widget();
       return;
     }
     if (!text.startsWith(MARK)) return;
@@ -1332,6 +1354,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     deliver(
       target,
       `Message from worker ${worker.label} [${worker.id}]:\n\n${body}`,
+      {answers: false},
     ).catch((error: unknown) => {
       notify(
         worker,
@@ -1341,32 +1364,12 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     });
   };
 
-  const settle = async (
+  const settle = (
     worker: Worker,
     aborted: boolean,
     response: AssistantResponse | undefined,
-  ) => {
-    if (!worker.process || worker.state === 'stopped') return;
-    const generation = worker.generation;
-    const child = worker.process;
-    let sessionFile: string | undefined;
-    try {
-      sessionFile = (await child.state()).sessionFile;
-    } catch (error) {
-      log(
-        worker,
-        'note',
-        `could not read the child session path: ${asError(error).message}`,
-      );
-    }
-    // A deliver or stop that happened while we were reading owns the worker now.
-    if (
-      shuttingDown ||
-      worker.generation !== generation ||
-      worker.process !== child
-    )
-      return;
-    worker.sessionFile = sessionFile ?? worker.sessionFile;
+  ): void => {
+    if (!worker.process || worker.state === 'stopped' || shuttingDown) return;
     const outcome = settledOutcome(response, aborted);
     const bounded =
       response?.truncated || outcome.text.length > MAX_RESULT
@@ -1522,6 +1525,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       });
     }
     attach(worker, child);
+    starting.add(worker);
     try {
       // Know the session before the run starts, so a crash at any point after
       // the prompt leaves the worker resumable.
@@ -1545,6 +1549,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       throw new Error(`${worker.id} failed to start: ${diagnostic}`, {
         cause: error,
       });
+    } finally {
+      starting.delete(worker);
     }
     save(worker);
     return worker;
@@ -1558,7 +1564,12 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
   const deliver = (
     worker: Worker,
     text: string,
-    onSending?: () => void,
+    options: {
+      /** Runs once older transitions finish, before the text is sent. */
+      onSending?: () => void;
+      /** False for a sibling's relay: only the owner answers a pending question. */
+      answers?: boolean;
+    } = {},
   ): Promise<string> => {
     if (!owned(worker)) return Promise.reject(inherited(worker));
     // Captured before any await: goal dispatch is judged for this runtime.
@@ -1576,6 +1587,12 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       if (!worker.process) {
         if (!worker.sessionFile)
           throw new Error(`${worker.id} has no session to continue`);
+        // Pruning removes the worker's whole session directory; Pi would
+        // recreate it and start a blank session at the old path.
+        if (!existsSync(worker.sessionDir))
+          throw new Error(
+            `${worker.id}'s saved session was removed (${worker.sessionDir}); worker sessions are removed after 30 days unused. Spawn a new worker instead.`,
+          );
         const childDepth = depth() + 1;
         const config = loadConfig();
         if (childDepth > config.maxDepth)
@@ -1595,13 +1612,16 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       }
       const child = worker.process;
       if (!child) throw new Error(`${worker.id} has no active process`);
-      onSending?.(); // register this delivery's waiter only after older transitions
-      const question = worker.question;
+      options.onSending?.(); // register this delivery's waiter only after older transitions
+      const question =
+        options.answers === false ? undefined : worker.question;
+      // A relay to a blocked worker queues behind its pending question.
+      const stillAsking = !question && worker.question !== undefined;
       const wasRunning = worker.state === 'running';
       worker.generation++;
-      worker.state = 'running';
+      worker.state = stillAsking ? 'asking' : 'running';
       worker.awaiting = true;
-      worker.question = undefined;
+      if (!stillAsking) worker.question = undefined;
       worker.error = undefined;
       worker.lastEventAt = Date.now();
       if (!wasRunning) worker.result = undefined;
@@ -1694,7 +1714,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
   /** Stop every live worker this session owns; descendants end through each child's own shutdown. */
   const stopAll = async (): Promise<{stopped: Worker[]; closed: string[]}> => {
     const mine = [...workers.values()].filter(owned);
-    const active = mine.filter(w => live(w) || (subtree(w)?.live ?? 0) > 0);
+    const active = mine.filter(w => live(w) || liveDescendants(w) > 0);
     // Close every owned process, including settled owners held for their
     // descendants, preserving finished results and states.
     const closing = mine.filter(
@@ -1741,8 +1761,6 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     worker.awaiting = false;
     const child = worker.process;
     worker.process = undefined; // no late exit or settle can touch this worker now
-    save(worker);
-    wake(worker, 'stopped', 'stopped');
     // Close is the stop boundary, not an acknowledgement from a busy model.
     const closing = child ? child.close(2000) : Promise.resolve();
     stopping.set(worker, closing);
@@ -1750,6 +1768,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       if (stopping.get(worker) === closing) stopping.delete(worker);
     };
     closing.then(clean, clean);
+    save(worker);
+    wake(worker, 'stopped', 'stopped');
     return closing;
   };
 
@@ -1765,7 +1785,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       worker.process ||
       stopping.has(worker) ||
       live(worker) ||
-      (subtree(worker)?.live ?? 0) > 0
+      liveDescendants(worker) > 0
     );
 
   const summary = (worker: Worker) => ({
@@ -1791,7 +1811,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       worker.state === 'running' ? elapsed(worker.lastEventAt) : undefined,
     quiet:
       worker.state === 'running' && Date.now() - worker.lastEventAt >= STALL_MS,
-    children: subtree(worker),
+    children: worker.process ? subtree(worker) : undefined,
     recent: withRegistry(r => r.events(worker.id, 8))
       ?.reverse()
       .map(e => `${e.kind}: ${e.text}`),
@@ -1828,6 +1848,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
   pi.on('before_agent_start', (event, ctx) => {
     selectable = selectableSkills(event.systemPromptOptions.skills);
     track(ctx);
+    // /scoped-models changes the scope without a model_select event.
+    refreshSpawn(ctx);
   });
 
   /**
@@ -1925,10 +1947,14 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       const child = worker.process;
       if (!child) continue;
       worker.process = undefined;
-      worker.state = live(worker) ? 'paused' : worker.state;
-      pi.appendEntry(WORKER_ENTRY, persisted(worker));
-      observe(worker);
       closing.push(child.close(3000));
+      worker.state = live(worker) ? 'paused' : worker.state;
+      try {
+        pi.appendEntry(WORKER_ENTRY, persisted(worker));
+      } catch (error) {
+        console.error(`worker ${worker.id} record not saved at shutdown:`, error);
+      }
+      observe(worker);
     }
     context = undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1945,19 +1971,28 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     registry = undefined;
   });
 
-  /** The spawn schema lists the session's real models, so it is rebuilt when the scope or current model changes. */
+  /**
+   * The spawn schema lists the session's real models, so it is rebuilt when
+   * the scope or current model changes, and only then: an unchanged
+   * declaration keeps the provider's prompt cache.
+   */
+  let spawnDeclaration: string | undefined;
   const registerSpawn = (
     catalog: readonly CatalogEntry[],
     ctx?: ExtensionContext,
   ) => {
     const parent = {model: ctx?.model, thinking: ctx?.thinkingLevel};
+    const models = describeCatalog(catalog, parent);
+    const declaration = JSON.stringify([models, catalog.map(e => e.ref)]);
+    if (declaration === spawnDeclaration) return;
+    spawnDeclaration = declaration;
     pi.registerTool({
       name: 'worker_spawn',
       label: 'Spawn worker',
       description: [
         'Start a headless Pi child with its own context and session. Returns immediately with an id; its final message arrives later as a worker event that starts your next turn. Give it a self-contained brief: target (files, non-goals), change, acceptance, checks, stopping point. Use cwd for a worktree. tools is an allowlist; omit for the defaults.',
         CHOICE_GUIDANCE,
-        describeCatalog(catalog, parent),
+        models,
       ].join('\n\n'),
       promptSnippet:
         'Delegate a bounded piece of work to a background child; results come back as events.',
@@ -2131,13 +2166,15 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     const waiting: {pending?: Promise<Outcome | undefined>} = {};
     let disposition: string;
     try {
-      disposition = await deliver(target, params.text, () => {
-        if (params.wait)
-          waiting.pending = waitFor(
-            target,
-            params.timeoutMs ?? 600_000,
-            waitSignal,
-          );
+      disposition = await deliver(target, params.text, {
+        onSending: () => {
+          if (params.wait)
+            waiting.pending = waitFor(
+              target,
+              params.timeoutMs ?? 600_000,
+              waitSignal,
+            );
+        },
       });
     } catch (error) {
       cancellation.abort();
@@ -2349,8 +2386,26 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
             content: [{type: 'text', text: 'No workers in this session.'}],
             details: [],
           };
-        const already = candidates.find(w => !running(w));
-        if (already && (target || candidates.every(w => !running(w)))) {
+        const unread = (w: Worker) =>
+          outbox.queued(`${w.id}:${w.settlements}`) !== undefined;
+        const already = target
+          ? running(target)
+            ? undefined
+            : target
+          : candidates.every(w => !running(w))
+            ? candidates.find(w => unread(w))
+            : undefined;
+        if (!target && !already && candidates.every(w => !running(w)))
+          return {
+            content: [
+              {
+                type: 'text',
+                text: 'No running workers, and every settled result has already been returned; worker_status lists them.',
+              },
+            ],
+            details: [],
+          };
+        if (already) {
           outbox.consume(`${already.id}:${already.settlements}`);
           return {
             content: [
@@ -2471,7 +2526,8 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     tailLines: number,
   ): string => {
     let out = describeLine(w, now);
-    const kids = owned(w) ? describeDescendants(w.id, 1, now) : [];
+    const kids =
+      owned(w) && w.process ? describeDescendants(w.id, 1, now) : [];
     if (kids.length) out += `\n${kids.join('\n')}`;
     if (!detail && w.result)
       out += `\n  result: ${label(w.result.split('\n').find(line => line.trim()) ?? '', 120)}`;
@@ -2563,7 +2619,10 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
   const listing = (all: boolean) => {
     const now = Date.now();
     const every = [...workers.values()];
-    const shown = all ? every : every.filter(w => listed(w, now));
+    // Everything, newest first: views bound the list and should drop the oldest.
+    const shown = all
+      ? every.sort((a, b) => b.startedAt - a.startedAt)
+      : every.filter(w => listed(w, now));
     const older = every.length - shown.length;
     return {
       shown,

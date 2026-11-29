@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -88,6 +88,7 @@ function harness(root, session = 'session-owner') {
     cwd: root,
     mode: 'rpc',
     hasUI: false,
+    isIdle: () => true,
     sessionManager: {
       getBranch: () => entries,
       getEntries: () => entries,
@@ -930,21 +931,12 @@ test('worker lifecycle against a scripted pi', {timeout: 60_000}, async t => {
         .state,
       'stopped',
     );
-
-    // A waiting delivery must not consume the previous run's in-flight settle.
-    const prior = await third.call('worker_spawn', {
-      label: 'prior',
-      task: 'delay-result',
-    });
-    await until(() => existsSync(`${prior.session}.reading`));
-    const fresh = await third.run('message', {
-      to: prior.id,
-      text: 'new result',
-      wait: true,
-      timeoutMs: SETTLE_MS,
-    });
-    assert.match(fresh.content[0].text, /done: new result/);
-    assert.doesNotMatch(fresh.content[0].text, /old result/);
+    // A pruned session is refused instead of continuing as a blank one.
+    rmSync(path.dirname(stopped.session), {recursive: true, force: true});
+    await assert.rejects(
+      third.run('message', {to: victim.id, text: 'continue'}),
+      /saved session was removed.*Spawn a new worker/,
+    );
 
     const questions = await third.call('worker_spawn', {
       label: 'questions',

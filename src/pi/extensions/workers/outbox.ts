@@ -4,6 +4,11 @@ import type {
   ExtensionContext,
 } from '@earendil-works/pi-coding-agent';
 import {labelText} from '../../src/index.ts';
+import {
+  FALLBACK_POLL_MS,
+  TurnMessages,
+  type TurnMessage,
+} from '../../src/host/delivery.ts';
 import {fields} from './protocol.ts';
 import {
   JournalSchema,
@@ -17,6 +22,8 @@ import {
 } from './record.ts';
 
 export const COMPLETION_HOLD_MS = 100;
+/** Completions listed by name in one batch; the rest are counted. */
+const BATCH_HEADERS = 30;
 const EVENT = 'dots.worker.event';
 
 type Delivery = {
@@ -36,9 +43,12 @@ function delivery(items: readonly Completion[]): Delivery {
       display: true,
       details: {...only.details, deliveryIds: ids},
     };
-  // Preserve every identity and status even if dozens of children finish together.
+  // Name each result even if dozens of children finish together; a replay of
+  // hundreds (a branch that predates them) is counted, not listed.
   let space = 12_000;
-  const lines = items.map(item => {
+  const listed = items.slice(0, BATCH_HEADERS);
+  const rest = items.length - listed.length;
+  const lines = listed.map(item => {
     const header = `Worker ${item.details.label ?? item.details.id} [${item.details.id}] ${item.details.kind}${item.details.origin ? ' · from another branch of this session' : ''}; full text: worker_status { id: "${item.details.id}" }`;
     const excerpt = item.content.split('\n\n').slice(1).join('\n\n');
     const preview = space > 0 ? excerpt.slice(0, Math.min(1000, space)) : '';
@@ -48,7 +58,7 @@ function delivery(items: readonly Completion[]): Delivery {
   return {
     customType: EVENT,
     display: true,
-    content: `Workers completed (${items.length})\n\n${lines.join('\n\n---\n\n')}`,
+    content: `Workers completed (${items.length})\n\n${lines.join('\n\n---\n\n')}${rest ? `\n\n---\n\n${rest} more not listed; worker_status { all: true } lists every worker and its result.` : ''}`,
     details: {
       id: 'workers',
       label: `${items.length} workers`,
@@ -89,8 +99,9 @@ export class CompletionOutbox {
   private readonly pending = new Map<string, Completion>();
   private readonly inFlight = new Set<string>();
   private readonly pi: Pick<ExtensionAPI, 'appendEntry'>;
-  private readonly idle: (message: Delivery) => void;
-  private readonly canFlushIdle: () => boolean;
+  private readonly idle: (message: Delivery, wake: boolean) => void;
+  /** Whether an idle flush may deliver now; `later` asks for a recheck no event will prompt. */
+  private readonly canFlushIdle: () => boolean | 'later';
   private readonly onError: (error: unknown) => void;
   private owner: string | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,8 +109,8 @@ export class CompletionOutbox {
 
   constructor(
     pi: Pick<ExtensionAPI, 'appendEntry'>,
-    idle: (message: Delivery) => void,
-    canFlushIdle: () => boolean,
+    idle: (message: Delivery, wake: boolean) => void,
+    canFlushIdle: () => boolean | 'later',
     onError: (error: unknown) => void = error => {
       console.error(
         'worker completion delivery failed; result retained:',
@@ -269,14 +280,24 @@ export class CompletionOutbox {
       );
   }
 
-  /** At a supported turn/settle boundary, give Pi a custom-message draft. */
-  draft(): (Delivery & {type: 'custom_message'}) | undefined {
+  /**
+   * At a supported turn/settle boundary, give Pi a custom-message draft.
+   * `fresh` says whether it holds a result not already delivered on another
+   * branch; replays alone are context, not a reason to start a turn.
+   */
+  draft():
+    | (Delivery & {type: 'custom_message'; fresh: boolean})
+    | undefined {
     const items = [...this.pending.values()].filter(
       item => !this.inFlight.has(item.key),
     );
     if (this.closed || items.length === 0) return undefined;
     for (const item of items) this.inFlight.add(item.key);
-    return {type: 'custom_message', ...delivery(items)};
+    return {
+      type: 'custom_message',
+      ...delivery(items),
+      fresh: items.some(item => item.details.origin !== 'other-branch'),
+    };
   }
 
   settled(): void {
@@ -285,20 +306,29 @@ export class CompletionOutbox {
     this.schedule();
   }
 
-  schedule(): void {
+  schedule(delay = COMPLETION_HOLD_MS): void {
     if (this.closed || !this.hasPending() || this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       try {
-        if (this.closed || !this.canFlushIdle()) return;
+        if (this.closed) return;
+        const ready = this.canFlushIdle();
+        if (ready === 'later') {
+          this.schedule(FALLBACK_POLL_MS);
+          return;
+        }
+        if (!ready) return;
         const draft = this.draft();
         if (draft)
-          this.idle({
-            customType: draft.customType,
-            content: draft.content,
-            display: true,
-            details: draft.details,
-          });
+          this.idle(
+            {
+              customType: draft.customType,
+              content: draft.content,
+              display: true,
+              details: draft.details,
+            },
+            draft.fresh,
+          );
       } catch (error) {
         // Retain the journaled result for the next boundary or reload. Do not
         // throw from a timer or immediately reschedule a failing delivery.
@@ -312,7 +342,7 @@ export class CompletionOutbox {
           );
         }
       }
-    }, COMPLETION_HOLD_MS);
+    }, delay);
   }
 
   close(): void {
@@ -349,27 +379,38 @@ export class WorkerDelivery {
   readonly outbox: CompletionOutbox;
   private readonly live: () => boolean;
   private readonly active: () => boolean;
+  private readonly pi: ExtensionAPI;
+  /** Event messages that cannot wait for a boundary, held only while Pi is busy without a run. */
+  private readonly events: TurnMessages;
   private running = false;
   private interrupted = false;
   private closed = false;
   private context: ExtensionContext | undefined;
 
   constructor(pi: ExtensionAPI, live: () => boolean, active: () => boolean) {
+    this.pi = pi;
     this.live = live;
     this.active = active;
+    this.events = new TurnMessages(pi);
     this.outbox = new CompletionOutbox(
       pi,
-      message => {
+      (message, fresh) => {
         pi.sendMessage(message, {
-          triggerTurn: !this.interrupted,
+          triggerTurn: fresh && !this.interrupted,
           deliverAs: 'steer',
         });
         // Non-triggering idle delivery appends immediately; unlike a boundary
         // draft, it has no subsequent settlement in which to reconcile receipts.
-        if (this.interrupted && this.context)
+        if ((this.interrupted || !fresh) && this.context)
           this.outbox.reconcile(this.context.sessionManager.getBranch());
       },
-      () => !this.closed && this.active() && !this.running,
+      // Pi starts a run for a triggering message whenever none streams, even
+      // during compaction or a branch summary. A run's boundaries deliver;
+      // otherwise wait for Pi to become idle.
+      () =>
+        !this.closed && this.active() && !this.running
+          ? this.context?.isIdle() !== false || 'later'
+          : false,
       error => {
         this.warn(
           `Worker completion delivery failed; result retained for the next turn or reload: ${labelText(String(error)).slice(0, 500)}`,
@@ -377,8 +418,16 @@ export class WorkerDelivery {
       },
     );
     pi.on('session_start', (_event, ctx) => {
-      if (!this.closed) this.restore(ctx);
+      if (this.closed) return;
+      this.events.bind(ctx);
+      this.restore(ctx);
     });
+    // Pi reports compaction before it clears its busy state.
+    const recheck = () => {
+      if (!this.closed) setTimeout(() => this.outbox.schedule(), 0);
+    };
+    pi.on('session_compact', recheck);
+    pi.on('session_compact_failed', recheck);
     // Resources are session-scoped; only receipts follow the branch.
     pi.on('session_tree', (_event, ctx) => {
       if (!this.closed) this.restore(ctx);
@@ -411,8 +460,19 @@ export class WorkerDelivery {
     });
   }
 
-  canWake(): boolean {
-    return !this.interrupted;
+  /**
+   * A worker event that cannot wait for the completion hold, such as a
+   * question or a failure: steered into a streaming run, otherwise delivered
+   * once the session is idle. After a cancelled run it waits for the user.
+   */
+  send(message: TurnMessage): void {
+    if (this.closed) return;
+    if (this.running)
+      this.pi.sendMessage(message, {
+        triggerTurn: !this.interrupted,
+        deliverAs: 'steer',
+      });
+    else this.events.send(() => message);
   }
 
   private restore(ctx: ExtensionContext): void {
@@ -456,6 +516,7 @@ export class WorkerDelivery {
   close(): void {
     this.closed = true;
     this.context = undefined;
+    this.events.close();
     this.outbox.close();
   }
 }

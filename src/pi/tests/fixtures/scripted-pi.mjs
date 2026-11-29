@@ -170,11 +170,6 @@ process.stdin.on('data', chunk => {
       });
       const m = cmd.message;
       global.ignoreAbort = m === 'hold:ignore-abort';
-      if (m === 'delay-result') {
-        global.delayRead = true;
-        setTimeout(() => settle('old result'), 30);
-        continue;
-      }
       if (m === 'two-questions') {
         out({
           type: 'extension_ui_request',
@@ -351,12 +346,6 @@ process.stdin.on('data', chunk => {
       ok({});
       out({type: 'agent_settled', aborted: true});
     } else if (cmd.type === 'get_state') {
-      if (global.delayRead && global.last === 'old result') {
-        global.delayRead = false;
-        writeFileSync(sessionFile + '.reading', 'ready');
-        setTimeout(() => ok({sessionFile, isStreaming: active}), 150);
-        continue;
-      }
       ok({sessionFile, isStreaming: active});
     } else {
       ok({});
