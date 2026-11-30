@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "linear": {
+      "url": "https://mcp.linear.app/mcp",
+      "description": "Search and manage Linear issues, projects, and teams."
+    },
+    "superlogical": {
+      "url": "https://www.superlogical.com/rex/community-mcp",
+      "description": "Search Rex documentation, release notes, and Rex Beta Discord discussions."
+    }
+  }
+}

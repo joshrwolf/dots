@@ -21,8 +21,10 @@ registering a replacement. Skills use the shared [skill namespace](skills.md).
 
 Machine setup merges the [public preferences](../home/pi/.pi/agent/settings.json)
 into `~/.pi/agent/settings.json` and the [web search routing](../home/pi/.pi/agent/web-search.json)
-into pi-web-access's `~/.pi/agent/web-search.json`, leaving other fields
-untouched. Search tries OpenAI through the Codex login first, whatever the
+into pi-web-access's `~/.pi/agent/web-search.json`, and the
+[MCP servers](../home/pi/.pi/agent/mcp.json) into `~/.pi/agent/mcp.json`,
+leaving other fields untouched. Sign in to OAuth servers once per machine with
+`/mcp`; their tokens stay in the machine-local `~/.pi/agent/mcp-auth.json`. Search tries OpenAI through the Codex login first, whatever the
 active model, and falls back to keyless Exa. API keys, credentials,
 last-selected model/provider, device identity, package registrations and sessions
 stay machine-local.
