@@ -9,7 +9,9 @@
     "anthropic/claude-haiku-5-5",
     "anthropic/claude-fable-5-2",
     "openai-codex/gpt-6.2-astra",
-    "openai-codex/gpt-6.2-sol"
+    "openai-codex/gpt-6.2-sol",
+    "google-vertex/gemini-4-neon",
+    "google-vertex/gemini-4-carbon"
   ],
   "compaction": {
     "modelOverrides": {
