@@ -93,6 +93,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SyncCommand,
     },
+    /// Record and triage structured friction reports ("papercuts") for skills and tools
+    Papercut {
+        #[command(subcommand)]
+        command: PapercutCommand,
+    },
     /// Export agent discovery documentation from this command tree
     Skills {
         #[command(subcommand)]
@@ -960,6 +965,48 @@ pub(crate) enum SkillCommand {
         /// Fail on warnings as well as errors
         #[arg(long)]
         strict: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PapercutCommand {
+    /// Record a concrete skill, CLI, or workflow defect observed during a session
+    Add {
+        /// Skill name, CLI, or tool that caused the friction (e.g. `ship-it`, `worktrees`, `dots`)
+        #[arg(long)]
+        target: String,
+        /// Exact command or step attempted
+        #[arg(long)]
+        tried: String,
+        /// What the skill, help text, or workflow led you to expect
+        #[arg(long)]
+        expected: String,
+        /// What actually happened (error message, silent wrong result, or timeout)
+        #[arg(long)]
+        actual: String,
+        /// Workaround used to continue, if any
+        #[arg(long)]
+        workaround: Option<String>,
+        /// Concrete suggested fix for the skill or tool
+        #[arg(long)]
+        fix: Option<String>,
+    },
+    /// List recorded papercuts, grouped by target
+    List {
+        /// Filter to a single target skill or tool
+        #[arg(long)]
+        target: Option<String>,
+        /// Include resolved papercuts
+        #[arg(long)]
+        all: bool,
+    },
+    /// Mark a papercut resolved after fixing the underlying skill or tool
+    Resolve {
+        /// Papercut ID (e.g. `pc-1a2b3c4d`)
+        id: String,
+        /// Short note naming the fix or commit
+        #[arg(long)]
+        note: Option<String>,
     },
 }
 

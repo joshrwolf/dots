@@ -8,6 +8,7 @@ mod goals_view;
 mod json;
 mod memory;
 mod outputs;
+mod papercut;
 mod project;
 mod project_share;
 mod render;
@@ -181,6 +182,7 @@ fn dispatch(environment: &Environment<'_>, cli: Cli, out: &mut dyn Write) -> Res
                 out,
             })
         }
+        Command::Papercut { command } => papercut::run(command, cli.json),
         Command::Skills {
             command: SkillCommand::Render { reference },
         } => Ok(if reference {

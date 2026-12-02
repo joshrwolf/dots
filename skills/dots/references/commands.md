@@ -21,6 +21,7 @@ Commands:
   memory     Read and publish shared knowledge snapshots across machines
   substrate  Configure and inspect this machine's connection to the shared cross-machine remote
   sync       Keep this machine's substrate copy current with the shared remote
+  papercut   Record and triage structured friction reports ("papercuts") for skills and tools
   skills     Export agent discovery documentation from this command tree
 
 Options:
@@ -3056,6 +3057,114 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+## dots papercut
+
+```text
+Record and triage structured friction reports ("papercuts") for skills and tools
+
+Usage: dots papercut [OPTIONS] <COMMAND>
+
+Commands:
+  add      Record a concrete skill, CLI, or workflow defect observed during a session
+  list     List recorded papercuts, grouped by target
+  resolve  Mark a papercut resolved after fixing the underlying skill or tool
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+  -h, --help
+          Print help
+```
+
+## dots papercut add
+
+```text
+Record a concrete skill, CLI, or workflow defect observed during a session
+
+Usage: dots papercut add [OPTIONS] --target <TARGET> --tried <TRIED> --expected <EXPECTED> --actual <ACTUAL>
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --target <TARGET>
+          Skill name, CLI, or tool that caused the friction (e.g. `ship-it`, `worktrees`, `dots`)
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+      --tried <TRIED>
+          Exact command or step attempted
+
+      --expected <EXPECTED>
+          What the skill, help text, or workflow led you to expect
+
+      --actual <ACTUAL>
+          What actually happened (error message, silent wrong result, or timeout)
+
+      --workaround <WORKAROUND>
+          Workaround used to continue, if any
+
+      --fix <FIX>
+          Concrete suggested fix for the skill or tool
+
+  -h, --help
+          Print help
+```
+
+## dots papercut list
+
+```text
+List recorded papercuts, grouped by target
+
+Usage: dots papercut list [OPTIONS]
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --target <TARGET>
+          Filter to a single target skill or tool
+
+      --all
+          Include resolved papercuts
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+  -h, --help
+          Print help
+```
+
+## dots papercut resolve
+
+```text
+Mark a papercut resolved after fixing the underlying skill or tool
+
+Usage: dots papercut resolve [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          Papercut ID (e.g. `pc-1a2b3c4d`)
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --note <NOTE>
+          Short note naming the fix or commit
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+  -h, --help
+          Print help
 ```
 
 ## dots skills
