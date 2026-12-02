@@ -31,7 +31,7 @@ Newest is not a reason to break those contracts or enable experimental APIs.
 For a requested audit, report findings; for implementation, make the relevant
 modernizations and verify them rather than merely suggesting them.
 
-Use `golang`, `golang-testing`, and `golang-concurrency` for API, test and
+Use `golang` for general Go API, test and
 concurrency details. Use this skill's references for release-specific details
 and migration hazards. For semantic renames, use
 `golang-refactoring` and review dynamic or external consumers separately.

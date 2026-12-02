@@ -22,7 +22,6 @@ const WORKFLOW_SKILLS = new Set([
   "goals",
   "handoff",
   "memory",
-  "perf-experiments",
   "review",
   "rex-upgrade",
   "ship-it",

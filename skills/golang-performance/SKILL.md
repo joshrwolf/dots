@@ -41,8 +41,7 @@ that would otherwise look needlessly complicated.
 | GC pauses, OOM, container limits | [runtime.md](references/runtime.md) (GOGC, GOMEMLIMIT, PGO) |
 | Goroutines blocked on I/O | [io-networking.md](references/io-networking.md) |
 | Repeated work, wrong complexity | [caching.md](references/caching.md) |
-| Hot mutex or block profile | `golang-concurrency` |
-| DB time dominates | `golang-database` |
+| Hot mutex or block profile | `golang` (`references/tracebacks.md`) |
 
 ## Gotchas
 

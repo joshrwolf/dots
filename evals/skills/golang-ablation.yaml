@@ -1,4 +1,4 @@
-description: "Ablation: standing Go instructions only vs. preloaded golang + golang-testing + golang-concurrency"
+description: "Ablation: standing Go instructions only vs. preloaded golang"
 
 providers:
   - id: file://./pi-provider.mjs
@@ -16,9 +16,7 @@ providers:
       thinking: medium
       goWorkspace: true
       preloadSkills:
-        - ../../skills/golang/SKILL.md
-        - ../../skills/golang-testing/SKILL.md
-        - ../../skills/golang-concurrency/SKILL.md
+        - skills/golang/SKILL.md
       timeoutSec: 210
 
 prompts:

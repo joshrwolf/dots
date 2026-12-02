@@ -1,6 +1,6 @@
 ---
 name: golang
-description: "Go language, API, and documentation deep reference. Use only when a non-trivial choice needs checking (error wrapping/sentinels, slice/map aliasing, nil contracts, resource lifecycles, package comments); not for routine Go edits covered by standing instructions, testing (`golang-testing`), or concurrency (`golang-concurrency`)."
+description: "Go language, API, testing, and documentation deep reference. Use only when a non-trivial Go choice needs checking (error contracts, slice/map aliasing, nil behavior, `synctest`/flaky tests, goroutine tracebacks, resource lifecycles); not for routine Go edits covered by standing instructions, profiling (`golang-performance`), `gopls` refactoring (`golang-refactoring`), or version upgrades (`golang-modernize`)."
 license: MIT
 ---
 
@@ -8,9 +8,7 @@ license: MIT
 
 Personal standing instructions carry the required Go defaults. This reference
 adds technical detail when a choice needs checking; reading it is not a
-prerequisite for every Go change.
-Use `golang-testing` for test design, fixtures, `synctest`, fuzzing, HTTP tests,
-flaky tests and go-cmp options. No prerequisite bundle is required.
+prerequisite for every Go change. No prerequisite bundle is required.
 
 ## Errors
 
@@ -54,9 +52,8 @@ flaky tests and go-cmp options. No prerequisite bundle is required.
   context. `context.Background()` mid-request detaches the work from the caller's
   deadline. Pass context per call rather than storing it, unless the value's
   lifetime is the operation and the API says so.
-- Every goroutine needs an owner, a stop signal and a way to wait for it.
-  `golang-concurrency` covers goroutine, channel, synchronization and
-  cancellation design.
+- Every goroutine needs an owner, a stop signal and a way to wait for it. See
+  [tracebacks.md](references/tracebacks.md) when diagnosing deadlocks or leaks.
 
 ## Current Go
 
@@ -100,5 +97,10 @@ Read a reference only when its condition applies:
   options, `init` and globals, enums, timeouts and limits, iterators and streaming.
 - [resources.md](references/resources.md): graceful shutdown, pools, `runtime.AddCleanup`.
 - [generics.md](references/generics.md): writing a generic type or function.
+- [flaky-tests.md](references/flaky-tests.md), [go-cmp.md](references/go-cmp.md):
+  deterministic concurrency/time testing (`testing/synctest`), flaky test fixes,
+  and `cmp.Diff` options.
+- [tracebacks.md](references/tracebacks.md): reading Go goroutine dumps and
+  diagnosing deadlocks or leaks.
 - [samber-oops.md](references/samber-oops.md), [samber-mo.md](references/samber-mo.md):
   only when the project uses those libraries.

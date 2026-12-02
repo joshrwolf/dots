@@ -89,10 +89,10 @@ any optional skill is loaded.
   CI, and tooling when raising the target. Preserve explicit compatibility and
   behavioral contracts.
 - Standing Go rules above cover routine Go code, tests, and concurrency; do not
-  preload `golang`, `golang-testing`, or `golang-concurrency` onto workers by
-  default. Load or pass a `golang-*` specialist skill only when the task needs
-  niche domain detail (such as `pprof`/`benchstat`, `gopls` refactoring, `gRPC`,
-  or version-specific modernization).
+  preload `golang` onto workers by default. Load or pass a Go skill only when
+  the task needs niche detail: `golang` (deep reference, `synctest`, tracebacks),
+  `golang-performance` (`pprof`/`benchstat`), `golang-refactoring` (`gopls` bulk
+  rewrites), or `golang-modernize` (version-sensitive APIs and upgrades).
 
 ## Delegated work
 

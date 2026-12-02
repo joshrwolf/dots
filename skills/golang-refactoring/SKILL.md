@@ -67,4 +67,4 @@ with focused tests.
   verification commands.
 
 The `golang` skill covers what the resulting code should look like.
-`golang-project-layout` covers the target package layout.
+Respect the repository's existing package layout.
