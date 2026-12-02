@@ -1,10 +1,9 @@
 //! File headers drawn as kitty graphics images through Unicode
 //! placeholders, in terminals that answer the graphics query.
 
-use dots_tui::canvas::{Fonts, Weight, paint, skia};
+use dots_tui::canvas::{Canvas, Fonts, Pixmap, Weight};
 use dots_tui::kitty::{ImageCache, MAX_CELLS};
 use dots_tui::terminal::cell_pixels;
-use tiny_skia::{FillRule, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::app::{App, Line};
 use crate::repo::Status;
@@ -132,27 +131,14 @@ pub(crate) fn header_picture(app: &App, cols: u16, path: &std::path::Path) -> an
 /// and a check mark once the file is reviewed.
 #[expect(clippy::too_many_lines, reason = "one header drawn top to bottom")]
 fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
-    // Draw at twice the cell size when the terminal reports small cells, so
-    // high-density screens stay sharp.
-    let scale = if spec.cell.1 < 24 { 2.0 } else { 1.0 };
-    let cw = f32::from(spec.cell.0) * scale;
-    let w_px = (f32::from(spec.cols) * cw).max(1.0);
-    let h_px = (f32::from(spec.cell.1) * scale).max(1.0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "pixel sizes are positive and small"
-    )]
-    let mut pixmap = Pixmap::new(w_px as u32, h_px as u32).expect("header size is positive");
+    let mut canvas = Canvas::for_cells(spec.cols, 1, spec.cell);
     let [fg, muted, green, red, amber, header_bg] = spec.colors;
-    pixmap.fill(skia(header_bg));
+    canvas.fill(header_bg);
     // A rule along the top edge separates the file from the one above,
     // in place of the blank line text headers get.
     let rule = mix(header_bg, fg, 0.22);
-    let rule_h = scale.max((h_px * 0.06).round());
-    if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 0.0, w_px, rule_h) {
-        pixmap.fill_rect(r, &paint(rule), Transform::identity(), None);
-    }
+    let rule_h = canvas.scale.max((canvas.height * 0.06).round());
+    canvas.hline(0.0, 0.0, canvas.width, rule_h, rule);
     let status_rgb = match spec.status {
         Status::Added => green,
         Status::Deleted => red,
@@ -160,46 +146,18 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
     };
     // Sized to the cell: text as large as the terminal's own, centred in
     // the space under the rule.
-    let mid = f32::midpoint(h_px, rule_h);
-    let font = h_px * 0.6;
-    let dot_r = h_px * 0.15;
-    // A chevron: down while open, right while folded.
-    let chevron = h_px * 0.14;
-    let cx = cw;
-    let mut pb = PathBuilder::new();
-    if spec.folded {
-        pb.move_to(cx - chevron * 0.5, mid - chevron);
-        pb.line_to(cx + chevron * 0.5, mid);
-        pb.line_to(cx - chevron * 0.5, mid + chevron);
-    } else {
-        pb.move_to(cx - chevron, mid - chevron * 0.5);
-        pb.line_to(cx, mid + chevron * 0.5);
-        pb.line_to(cx + chevron, mid - chevron * 0.5);
-    }
-    if let Some(path) = pb.finish() {
-        let stroke = Stroke {
-            width: 1.4 * scale,
-            line_cap: tiny_skia::LineCap::Round,
-            line_join: tiny_skia::LineJoin::Round,
-            ..Stroke::default()
-        };
-        pixmap.stroke_path(&path, &paint(muted), &stroke, Transform::identity(), None);
-    }
+    let cw = canvas.cell_w;
+    let mid = f32::midpoint(canvas.height, rule_h);
+    let font = canvas.height * 0.6;
+    let dot_r = canvas.height * 0.15;
+    canvas.chevron(cw, mid, canvas.height * 0.14, spec.folded, muted);
     let dot_x = cw * 2.0 + dot_r;
-    if let Some(dot) = PathBuilder::from_circle(dot_x, mid, dot_r) {
-        pixmap.fill_path(
-            &dot,
-            &paint(status_rgb),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
-    let mut right = w_px - cw;
+    canvas.circle(dot_x, mid, dot_r, status_rgb);
+    let mut right = canvas.width - cw;
     if spec.reviewed {
-        let size = h_px * 0.42;
+        let size = canvas.height * 0.42;
         right -= size;
-        check(&mut pixmap, right, mid, size, scale, green);
+        canvas.check(right, mid, size, green);
         right -= cw;
     }
     if let Some((a, r)) = spec.counts {
@@ -208,8 +166,8 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
         let quiet = |c| mix(c, header_bg, 0.2);
         let rw = fonts.measure(&removed, font, Weight::NORMAL);
         right -= rw;
-        fonts.draw_text(
-            &mut pixmap,
+        canvas.text(
+            fonts,
             &[(&removed, quiet(red), Weight::NORMAL)],
             right,
             mid,
@@ -217,8 +175,8 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
         );
         let aw = fonts.measure(&added, font, Weight::NORMAL);
         right -= aw + cw * 0.8;
-        fonts.draw_text(
-            &mut pixmap,
+        canvas.text(
+            fonts,
             &[(&added, quiet(green), Weight::NORMAL)],
             right,
             mid,
@@ -236,13 +194,7 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
             from = format!("…{}", cut.trim_start_matches('…'));
         }
         let from = format!("{from}  →  ");
-        fonts.draw_text(
-            &mut pixmap,
-            &[(&from, muted, Weight::NORMAL)],
-            x0,
-            mid,
-            font,
-        );
+        canvas.text(fonts, &[(&from, muted, Weight::NORMAL)], x0, mid, font);
         x0 += fonts.measure(&from, font, Weight::NORMAL);
     }
     let note = spec.note.as_ref().map(|n| format!("   {n}"));
@@ -268,42 +220,25 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
         }
     }
     let dw = fonts.measure(&dir, font, Weight::NORMAL);
-    fonts.draw_text(&mut pixmap, &[(&dir, muted, Weight::NORMAL)], x0, mid, font);
+    canvas.text(fonts, &[(&dir, muted, Weight::NORMAL)], x0, mid, font);
     let name_color = if spec.reviewed { muted } else { fg };
-    fonts.draw_text(
-        &mut pixmap,
+    canvas.text(
+        fonts,
         &[(name, name_color, Weight::SEMIBOLD)],
         x0 + dw,
         mid,
         font * 1.05,
     );
     if let Some(note) = &note {
-        fonts.draw_text(
-            &mut pixmap,
+        canvas.text(
+            fonts,
             &[(note, muted, Weight::NORMAL)],
             x0 + dw + name_w,
             mid,
             font * 0.9,
         );
     }
-    pixmap
-}
-
-/// A check mark `size` wide starting at `x`, centred on `mid`.
-fn check(pixmap: &mut Pixmap, x: f32, mid: f32, size: f32, scale: f32, color: Rgb) {
-    let stroke = Stroke {
-        width: 1.6 * scale,
-        line_cap: tiny_skia::LineCap::Round,
-        line_join: tiny_skia::LineJoin::Round,
-        ..Stroke::default()
-    };
-    let mut pb = PathBuilder::new();
-    pb.move_to(x, mid);
-    pb.line_to(x + size * 0.35, mid + size * 0.32);
-    pb.line_to(x + size, mid - size * 0.38);
-    if let Some(path) = pb.finish() {
-        pixmap.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
-    }
+    canvas.into_pixmap()
 }
 
 #[cfg(test)]

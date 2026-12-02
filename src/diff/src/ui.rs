@@ -3,6 +3,7 @@
 
 use std::ops::{Range, RangeInclusive};
 
+use dots_tui::draw::{cells, fill, put, truncate_left, width};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -91,49 +92,6 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) {
         Mode::Help => draw_help(buf, &p, full),
         Mode::Normal | Mode::Visual(_) | Mode::Prefix => {}
     }
-}
-
-fn fill(buf: &mut Buffer, area: Rect, style: Style) {
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            buf[(x, y)].reset();
-            buf[(x, y)].set_style(style);
-        }
-    }
-}
-
-/// Writes `text` at (x, y) within `max` cells; returns the cells used.
-fn put(buf: &mut Buffer, x: u16, y: u16, text: &str, max: u16, style: Style) -> u16 {
-    if max == 0 {
-        return 0;
-    }
-    let (end, _) = buf.set_stringn(x, y, text, usize::from(max), style);
-    end - x
-}
-
-fn width(text: &str) -> usize {
-    unicode_width::UnicodeWidthStr::width(text)
-}
-
-fn cells(text: &str) -> u16 {
-    u16::try_from(width(text)).unwrap_or(u16::MAX)
-}
-
-/// Keeps the end of `text` within `max` cells, marking the cut with `…`.
-fn truncate_left(text: &str, max: usize) -> String {
-    if width(text) <= max {
-        return text.to_owned();
-    }
-    let mut out: String = text
-        .chars()
-        .rev()
-        .scan(0, |w, c| {
-            *w += usize::from(wrap::char_width(c));
-            (*w < max).then_some(c)
-        })
-        .collect();
-    out.push('…');
-    out.chars().rev().collect()
 }
 
 /// Fits a folder chain like `docs/runbooks/billing/` into `max` cells by

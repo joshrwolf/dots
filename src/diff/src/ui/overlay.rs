@@ -1,18 +1,18 @@
 //! Overlays drawn over the panes: the comment editor, the agent picker,
 //! the worktree switcher and help.
 
+pub(super) use dots_tui::draw::border;
+use dots_tui::draw::{cells, fill, put, skip_cells, truncate_left};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use super::{cells, fill, put, truncate_left};
 use crate::app::App;
 use crate::editor::Editor;
 use crate::keys::BINDINGS;
 use crate::picker::Picker;
 use crate::review;
 use crate::theme::Palette;
-use crate::wrap::{self};
 
 /// The comment editor, over the bottom of the diff pane.
 #[expect(clippy::too_many_lines, reason = "one region drawn top to bottom")]
@@ -124,21 +124,6 @@ pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect) 
     );
 }
 
-/// `text` less its first `n` cells.
-fn skip_cells(text: &str, n: usize) -> String {
-    let mut skipped = 0;
-    text.chars()
-        .skip_while(|c| {
-            let w = usize::from(wrap::char_width(*c));
-            let skip = skipped + w <= n;
-            if skip {
-                skipped += w;
-            }
-            skip
-        })
-        .collect()
-}
-
 /// The list of live Pi sessions to send the review to.
 #[expect(clippy::many_single_char_names, reason = "cell coordinates")]
 pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) {
@@ -236,26 +221,6 @@ pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) 
             Style::new().bg(row_bg).fg(p.muted),
         );
     }
-}
-
-/// A thin rounded frame just inside `r`.
-pub(super) fn border(buf: &mut Buffer, r: Rect, style: Style) {
-    if r.width < 2 || r.height < 2 {
-        return;
-    }
-    let (right, bottom) = (r.right() - 1, r.bottom() - 1);
-    for x in r.left()..=right {
-        buf[(x, r.y)].set_symbol("─").set_style(style);
-        buf[(x, bottom)].set_symbol("─").set_style(style);
-    }
-    for y in r.top()..=bottom {
-        buf[(r.x, y)].set_symbol("│").set_style(style);
-        buf[(right, y)].set_symbol("│").set_style(style);
-    }
-    buf[(r.x, r.y)].set_symbol("╭");
-    buf[(right, r.y)].set_symbol("╮");
-    buf[(r.x, bottom)].set_symbol("╰");
-    buf[(right, bottom)].set_symbol("╯");
 }
 
 #[expect(clippy::many_single_char_names, reason = "cell coordinates")]
