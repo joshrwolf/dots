@@ -53,7 +53,7 @@ license: MIT
 - [workspaces.md](references/workspaces.md): `go.work` versus `go.mod`, and what
   not to commit.
 - [automated-updates.md](references/automated-updates.md): Dependabot and
-  Renovate policy. Workflow files live in `golang-continuous-integration`.
+  Renovate policy.
 - [visualization.md](references/visualization.md): `go mod graph`, `go mod why`,
   finding bloat.
 - [dev-tools.md](references/dev-tools.md): the standard development toolchain.

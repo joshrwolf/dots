@@ -1,6 +1,6 @@
 ---
 name: golang
-description: "Go language, API and documentation reference. Use when checking error contracts, collection ownership, nil behavior, context propagation, types, design, resource lifecycles, package comments or executable examples. Specialist skills cover testing, concurrency and tooling."
+description: "Go language, API, and documentation deep reference. Use only when a non-trivial choice needs checking (error wrapping/sentinels, slice/map aliasing, nil contracts, resource lifecycles, package comments); not for routine Go edits covered by standing instructions, testing (`golang-testing`), or concurrency (`golang-concurrency`)."
 license: MIT
 ---
 

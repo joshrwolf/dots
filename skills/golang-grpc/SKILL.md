@@ -1,192 +1,28 @@
 ---
 name: golang-grpc
-description: "Build and review Go gRPC services and clients. Use for protobuf organization, interceptors, status errors, TLS, streaming, and bufconn tests."
+description: "Go gRPC service and client reference (`google.golang.org/grpc`). Use for protobuf organization, interceptors, gRPC status codes, TLS/mTLS, streaming, and bufconn tests; not for REST/HTTP APIs, general Go testing, or observability."
 license: MIT
 ---
 
-# Go gRPC Best Practices
+# Go gRPC reference
 
-Treat gRPC as a pure transport layer — keep it separate from business logic. The official Go implementation is `google.golang.org/grpc`.
+Treat gRPC as a pure transport layer separate from business logic.
 
-## Quick Reference
+## Core invariants
 
-| Concern | Package / Tool |
-| --- | --- |
-| Service definition | `protoc` or `buf` with `.proto` files |
-| Code generation | `protoc-gen-go`, `protoc-gen-go-grpc` |
-| Error handling | `google.golang.org/grpc/status` with `codes` |
-| Rich error details | `google.golang.org/genproto/googleapis/rpc/errdetails` |
-| Interceptors | `grpc.ChainUnaryInterceptor`, `grpc.ChainStreamInterceptor` |
-| Middleware ecosystem | `github.com/grpc-ecosystem/go-grpc-middleware` |
-| Testing | `google.golang.org/grpc/test/bufconn` |
-| TLS / mTLS | `google.golang.org/grpc/credentials` |
-| Health checks | `google.golang.org/grpc/health` |
+- **Proto layout:** Organize by domain with versioned packages (`proto/<domain>/v1/`). Wrap RPC inputs/outputs in named `Request`/`Response` messages for backwards-compatible evolution.
+- **Server lifecycle:** Register `grpc_health_v1` when Kubernetes gRPC probes are used, chain cross-cutting concerns via `grpc.ChainUnaryInterceptor`/`ChainStreamInterceptor`, disable reflection in production, and shut down with `GracefulStop()` plus a timeout fallback to `Stop()`.
+- **Clients:** Reuse a single `grpc.NewClient` connection (HTTP/2 multiplexes RPCs); set deadlines (`context.WithTimeout`) on every call; append outgoing metadata with `metadata.AppendToOutgoingContext` (never `NewOutgoingContext`, which overwrites existing keys).
+- **Status errors:** Return `status.Error`/`status.Errorf` with an actionable `codes.*` value (never raw `error`, which becomes `codes.Unknown`); attach `errdetails.BadRequest` via `status.WithDetails` for field-level validation. Only configure retries on `Unavailable` for idempotent RPCs.
+- **Security:** Require TLS/mTLS in production; validate user auth tokens in an interceptor (`credentials.PerRPCCredentials`).
+- **Streaming & limits:** Prefer streaming over oversized messages; check `ctx.Err()` in loops; tune `keepalive.ServerParameters` and `grpc.MaxRecvMsgSize` only when measured.
 
-## Proto File Organization
+## Verification
 
-Organize by domain with versioned directories (`proto/user/v1/`). Always use `Request`/`Response` wrapper messages — RPC input/output types must be protobuf messages; a scalar such as `string` is not legal here. `google.protobuf.Empty` is valid for genuinely empty messages, but a named wrapper permits later additions. Generate with `buf generate` or `protoc`.
+- Test full server/interceptor/status-code behavior in-memory with `google.golang.org/grpc/test/bufconn`.
+- Run `go vet ./...` and `go test -race ./...` after changes.
 
-[Proto & code generation reference](references/protoc-reference.md)
+## References
 
-## Server Implementation
-
-- Implement health check service (`grpc_health_v1`) — required when configuring native Kubernetes gRPC probes; HTTP/exec probes are alternatives
-- Use interceptors for cross-cutting concerns (logging, auth, recovery) — keeps business logic clean
-- Use `GracefulStop()` with a timeout fallback to `Stop()` — drains in-flight RPCs while preventing hangs
-- Disable reflection in production — it exposes your full API surface
-
-```go
-srv := grpc.NewServer(
-    grpc.ChainUnaryInterceptor(loggingInterceptor, recoveryInterceptor),
-)
-pb.RegisterUserServiceServer(srv, svc)
-healthpb.RegisterHealthServer(srv, health.NewServer())
-
-go srv.Serve(lis)
-
-// On shutdown signal:
-stopped := make(chan struct{})
-go func() { srv.GracefulStop(); close(stopped) }()
-select {
-case <-stopped:
-case <-time.After(15 * time.Second):
-    srv.Stop()
-}
-```
-
-### Interceptor Pattern
-
-```go
-func loggingInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-    start := time.Now()
-    resp, err := handler(ctx, req)
-    log.Printf("method=%s duration=%s code=%s", info.FullMethod, time.Since(start), status.Code(err))
-    return resp, err
-}
-```
-
-## Client Implementation
-
-- Reuse connections — gRPC multiplexes RPCs on a single HTTP/2 connection; one-per-request wastes TCP/TLS handshakes
-- Set deadlines on every call (`context.WithTimeout`) — without one, a slow upstream hangs goroutines indefinitely
-- Use `round_robin` with headless Kubernetes services via `dns:///` scheme
-- Pass metadata (auth tokens, trace IDs) via `metadata.AppendToOutgoingContext`; `NewOutgoingContext` replaces existing outgoing metadata
-
-```go
-// Register the policy: import _ "google.golang.org/grpc/balancer/roundrobin"
-conn, err := grpc.NewClient("dns:///user-service:50051",
-    grpc.WithTransportCredentials(creds),
-    grpc.WithDefaultServiceConfig(`{
-        "loadBalancingPolicy": "round_robin",
-        "methodConfig": [{
-            "name": [{"service": "user.v1.UserService", "method": "GetUser"}],
-            "timeout": "5s",
-            "retryPolicy": {
-                "maxAttempts": 3,
-                "initialBackoff": "0.1s",
-                "maxBackoff": "1s",
-                "backoffMultiplier": 2,
-                "retryableStatusCodes": ["UNAVAILABLE"]
-            }
-        }]
-    }`),
-)
-if err != nil { return err }
-defer conn.Close()
-client := pb.NewUserServiceClient(conn)
-```
-
-## Error Handling
-
-Always return gRPC errors using `status.Error` with a specific code — a raw `error` becomes `codes.Unknown`, telling the client nothing actionable. Clients use codes to decide retry vs fail-fast vs degrade.
-
-| Code                 | When to Use                                 |
-| -------------------- | ------------------------------------------- |
-| `InvalidArgument`    | Malformed input (missing field, bad format) |
-| `NotFound`           | Entity does not exist                       |
-| `AlreadyExists`      | Create failed, entity exists                |
-| `PermissionDenied`   | Caller lacks permission                     |
-| `Unauthenticated`    | Missing or invalid token                    |
-| `FailedPrecondition` | System not in required state                |
-| `ResourceExhausted`  | Rate limit or quota exceeded                |
-| `Unavailable`        | Transient issue; retry only with safe/idempotent semantics              |
-| `Internal`           | Unexpected bug                              |
-| `DeadlineExceeded`   | Timeout                                     |
-
-```go
-// ✗ Bad — caller gets codes.Unknown, can't decide whether to retry
-return nil, fmt.Errorf("user not found")
-
-// ✓ Good — specific code lets clients act appropriately
-if errors.Is(err, ErrNotFound) {
-    return nil, status.Errorf(codes.NotFound, "user %q not found", req.UserId)
-}
-slog.ErrorContext(ctx, "lookup failed", "error", err)
-return nil, status.Error(codes.Internal, "internal server error")
-```
-
-For field-level validation errors, attach `errdetails.BadRequest` via `status.WithDetails`.
-
-## Streaming
-
-| Pattern | Use Case |
-| --- | --- |
-| Server streaming | Server sends a sequence (log tailing, result sets) |
-| Client streaming | Client sends a sequence, server responds once (file upload, batch) |
-| Bidirectional | Both send independently (chat, real-time sync) |
-
-Prefer streaming over large single messages — avoids per-message size limits and lowers memory pressure.
-
-```go
-func (s *server) ListUsers(req *pb.ListUsersRequest, stream pb.UserService_ListUsersServer) error {
-    for _, u := range users {
-        if err := stream.Send(u); err != nil {
-            return err
-        }
-    }
-    return nil
-}
-```
-
-## Testing
-
-Use `bufconn` for in-memory connections that exercise the full gRPC stack (serialization, interceptors, metadata) without network overhead. Always test that error scenarios return the expected gRPC status codes.
-
-[Testing patterns and examples](references/testing.md)
-
-## Security
-
-- TLS MUST be enabled in production — credentials travel in metadata
-- For service-to-service auth, use mTLS or delegate to a service mesh (Istio, Linkerd)
-- For user auth, implement `credentials.PerRPCCredentials` and validate tokens in an auth interceptor
-- Reflection SHOULD be disabled in production to prevent API discovery
-
-## Performance
-
-| Setting | Purpose | Typical Value |
-| --- | --- | --- |
-| `keepalive.ServerParameters.Time` | Ping interval for idle connections | 30s |
-| `keepalive.ServerParameters.Timeout` | Ping ack timeout | 10s |
-| `grpc.MaxRecvMsgSize` | Override 4 MB default for large payloads | 16 MB |
-| Connection pooling | Multiple conns for high-load streaming | 4 connections |
-
-Most services do not need connection pooling — profile before adding complexity.
-
-## Common Mistakes
-
-| Mistake | Fix |
-| --- | --- |
-| Returning raw `error` | Becomes `codes.Unknown` — client can't decide whether to retry. Use `status.Errorf` with a specific code |
-| No deadline on client calls | Slow upstream hangs indefinitely. Always `context.WithTimeout` |
-| New connection per request | Wastes TCP/TLS handshakes. Create once, reuse — HTTP/2 multiplexes RPCs |
-| Reflection enabled in production | Lets attackers enumerate every method. Enable only in dev/staging |
-| `codes.Internal` for all errors | Wrong codes break client retry logic. `Unavailable` may trigger a configured retry; idempotency still matters |
-| Bare types as RPC arguments | Can't add fields to `string`. Wrapper messages allow backwards-compatible evolution |
-| Missing health check service | Configured gRPC probes fail without the service. Readiness removes endpoints; liveness failures can restart containers |
-| Ignoring context cancellation | Long operations continue after caller gave up. Check `ctx.Err()` |
-
-## Cross-References
-
-- → See `golang-concurrency` skill for deadline and cancellation patterns
-- → See `golang-observability` skill for gRPC interceptors (logging, tracing, metrics)
-- → See `golang-testing` skill for gRPC testing with bufconn
+- [protoc-reference.md](references/protoc-reference.md): `buf` / `protoc` generation and proto conventions.
+- [testing.md](references/testing.md): `bufconn` test harnesses, metadata, streaming, and status-code assertions.
