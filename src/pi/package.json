@@ -17,6 +17,7 @@
       "extensions/rex/index.ts",
       "extensions/inbox/index.ts",
       "extensions/session-namer/index.ts",
+      "extensions/peers/index.ts",
       "extensions/status/index.ts"
     ],
     "skills": [],
