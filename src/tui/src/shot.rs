@@ -1,4 +1,4 @@
-//! Pictures of a drawn frame: as text, and as a PNG.
+//! Pictures of a drawn ratatui buffer: as text (plain or ANSI), and as a PNG.
 
 use std::path::Path;
 
@@ -7,8 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier};
 
 /// The buffer as lines of text, with SGR colours when `ansi`.
-#[cfg(any(test, feature = "dev"))]
-pub(crate) fn dump(buf: &Buffer, ansi: bool) -> String {
+pub fn dump(buf: &Buffer, ansi: bool) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let area = buf.area;
@@ -50,11 +49,14 @@ pub(crate) fn dump(buf: &Buffer, ansi: bool) -> String {
     out
 }
 
-/// Draws the buffer as a PNG-like RGBA picture for eyeballing colours
-/// without a terminal: cells as rectangles, text in a monospace font.
+/// Draws the buffer as an RGBA PNG for inspecting colours and layout without
+/// a terminal: cells as rectangles, text in the bundled monospace font.
 #[expect(clippy::many_single_char_names, reason = "cell and pixel coordinates")]
-pub(crate) fn picture(buf: &Buffer, path: &Path) -> Result<()> {
-    use cosmic_text::{Attrs, Buffer as TextBuffer, Family, Metrics, Shaping, SwashCache, Weight};
+pub fn picture(buf: &Buffer, path: &Path) -> Result<()> {
+    use crate::canvas::{
+        Attrs, Buffer as TextBuffer, Family, Metrics, Shaping, SwashCache, Weight, cosmic_text,
+        tiny_skia,
+    };
     let (cw, ch) = (9u32, 19u32);
     let area = buf.area;
     let (w, h) = (u32::from(area.width) * cw, u32::from(area.height) * ch);
@@ -74,7 +76,7 @@ pub(crate) fn picture(buf: &Buffer, path: &Path) -> Result<()> {
             pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
         }
     }
-    let mut fonts = crate::graphics::font_system();
+    let mut fonts = crate::canvas::font_system();
     let mut cache = SwashCache::new();
     let data_w = pixmap.width();
     for y in area.top()..area.bottom() {

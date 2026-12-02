@@ -1,4 +1,4 @@
-//! The terminal the viewer draws on: set up on start and restored on exit
+//! The terminal a viewer draws on: set up on start and restored on exit
 //! or panic.
 
 use std::io::Write as _;
@@ -10,11 +10,10 @@ use ratatui::termina::escape::csi::{
 };
 use ratatui::termina::{PlatformTerminal, Terminal as _};
 
-pub(crate) type Tui = ratatui::Terminal<TerminaBackend<PlatformTerminal>>;
+pub type Tui = ratatui::Terminal<TerminaBackend<PlatformTerminal>>;
 
-/// Modes the viewer turns on: the alternate screen, mouse reports of
-/// clicks, drags and motion in SGR form, bracketed paste, and theme change
-/// reports.
+/// Modes turned on: the alternate screen, mouse reports of clicks, drags
+/// and motion in SGR form, bracketed paste, and theme change reports.
 const MODES: [DecPrivateModeCode; 7] = [
     DecPrivateModeCode::ClearAndEnableAlternateScreen,
     DecPrivateModeCode::MouseTracking,
@@ -57,7 +56,7 @@ fn restore() -> String {
 }
 
 /// Takes over the terminal. It returns to cooked mode when dropped.
-pub(crate) fn start() -> Result<Tui> {
+pub fn start() -> Result<Tui> {
     let mut out = PlatformTerminal::new()?;
     out.enter_raw_mode()?;
     out.set_panic_hook(|handle| {
@@ -70,7 +69,7 @@ pub(crate) fn start() -> Result<Tui> {
 }
 
 /// Gives the terminal back as it was before [`start`].
-pub(crate) fn stop(terminal: &mut Tui) -> Result<()> {
+pub fn stop(terminal: &mut Tui) -> Result<()> {
     let backend = terminal.backend_mut();
     write!(backend, "{}", restore())?;
     backend.flush()?;
@@ -79,10 +78,10 @@ pub(crate) fn stop(terminal: &mut Tui) -> Result<()> {
 
 /// Asks for primary device attributes, which every terminal answers in
 /// order, so the replies to the queries before it are complete.
-pub(crate) const END_OF_REPLIES: &str = "\x1b[c";
+pub const END_OF_REPLIES: &str = "\x1b[c";
 
 /// Writes `text` to the terminal now.
-pub(crate) fn send(terminal: &mut Tui, text: &str) -> Result<()> {
+pub fn send(terminal: &mut Tui, text: &str) -> Result<()> {
     let backend = terminal.backend_mut();
     backend.write_all(text.as_bytes())?;
     backend.flush()?;
@@ -92,11 +91,22 @@ pub(crate) fn send(terminal: &mut Tui, text: &str) -> Result<()> {
 /// Clears the screen and draws every cell at the next draw. Unlike
 /// `Terminal::clear`, it does not ask the terminal where the cursor is: the
 /// input thread reads the replies.
-pub(crate) fn repaint(terminal: &mut Tui) -> Result<()> {
+pub fn repaint(terminal: &mut Tui) -> Result<()> {
     let size = terminal.size()?;
     terminal.resize(ratatui::layout::Rect::from((
         ratatui::layout::Position::ORIGIN,
         size,
     )))?;
     Ok(())
+}
+
+/// Pixels per terminal cell, from `TIOCGWINSZ`; falls back to `(10, 20)`
+/// when the terminal does not report pixel dimensions.
+pub fn cell_pixels() -> (u16, u16) {
+    match rustix::termios::tcgetwinsize(rustix::stdio::stdout()) {
+        Ok(s) if s.ws_xpixel > 0 && s.ws_col > 0 && s.ws_row > 0 => {
+            (s.ws_xpixel / s.ws_col, s.ws_ypixel / s.ws_row)
+        }
+        _ => (10, 20),
+    }
 }

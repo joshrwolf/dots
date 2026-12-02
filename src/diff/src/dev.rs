@@ -163,14 +163,17 @@ pub fn frame(options: &Frame) -> Result<String> {
     highlight_visible(&mut app, &mut hl, rows);
     terminal.draw(|f| ui::draw(f, &mut app))?;
     if let Some(png) = &options.png {
-        crate::shot::picture(terminal.backend().buffer(), png)?;
+        dots_tui::shot::picture(terminal.backend().buffer(), png)?;
         crate::graphics::header_picture(
             &app,
             app.areas.diff.width,
             &png.with_extension("header.png"),
         )?;
     }
-    Ok(crate::shot::dump(terminal.backend().buffer(), options.ansi))
+    Ok(dots_tui::shot::dump(
+        terminal.backend().buffer(),
+        options.ansi,
+    ))
 }
 
 /// What to measure: worktrees of the repository at `path`.

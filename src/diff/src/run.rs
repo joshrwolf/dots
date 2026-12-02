@@ -11,15 +11,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 
+use dots_tui::input::{self, Input, Replies};
+use dots_tui::kitty;
+use dots_tui::shot;
+use dots_tui::terminal;
+
 use crate::app::{App, Body, FileTexts, Line, Mode, Settings, Summary};
 use crate::ctl::{self, Ctl};
 use crate::graphics::Graphics;
 use crate::highlight::{self, Key};
-use crate::input::{self, Input, Replies};
 use crate::moves;
 use crate::repo::{self, Changes, FileChange, GitState, Reader};
 use crate::review;
-use crate::terminal;
 use crate::theme::{self, Detected, Palette};
 use crate::ui;
 use crate::watch::{Refresh, Touched, Watch};
@@ -196,11 +199,7 @@ fn view(
     };
     terminal::send(
         terminal,
-        &format!(
-            "{}{colours}{}",
-            crate::graphics::QUERY,
-            terminal::END_OF_REPLIES
-        ),
+        &format!("{}{colours}{}", kitty::QUERY, terminal::END_OF_REPLIES),
     )?;
     let (replies, early) = first_replies(&rx, Duration::from_millis(400));
     let detected = options.theme.or(replies.colours);
@@ -369,7 +368,7 @@ impl Runtime {
                 }
                 let completed = terminal.draw(|f| ui::draw(f, &mut self.app))?;
                 if let Some(path) = self.shot.take()
-                    && let Err(e) = crate::shot::picture(completed.buffer, &path)
+                    && let Err(e) = shot::picture(completed.buffer, &path)
                 {
                     self.app.message = Some(format!("{e:#}"));
                 }
@@ -885,7 +884,7 @@ mod tests {
     fn draw(rt: &mut Runtime) -> String {
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
         terminal.draw(|f| ui::draw(f, &mut rt.app)).expect("draw");
-        crate::shot::dump(terminal.backend().buffer(), false)
+        shot::dump(terminal.backend().buffer(), false)
     }
 
     fn press(rt: &mut Runtime, keys: &str) {

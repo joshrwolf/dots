@@ -1051,11 +1051,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arborium",
- "base64",
  "clap",
- "cosmic-text",
  "dots-process",
- "flate2",
+ "dots-tui",
  "gix",
  "nix",
  "notify",
@@ -1065,7 +1063,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "signal-hook 0.4.6",
  "tiny-skia",
  "tree-sitter-cue",
  "unicode-width",
@@ -1152,6 +1149,21 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "dots-tui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "cosmic-text",
+ "flate2",
+ "ratatui",
+ "rustix",
+ "signal-hook 0.4.6",
+ "tiny-skia",
+ "unicode-width",
 ]
 
 [[package]]

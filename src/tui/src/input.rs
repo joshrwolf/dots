@@ -1,8 +1,7 @@
 //! Terminal input on its own thread. Every byte the terminal sends passes
 //! one reader: replies to colour and graphics queries are taken out, and the
-//! rest goes to
-//! termina's parser as keys, mouse, paste and reports, so nothing typed
-//! while the terminal answers a query is lost.
+//! rest goes to termina's parser as keys, mouse, paste and reports, so nothing
+//! typed while the terminal answers a query is lost.
 
 use std::io::IsTerminal as _;
 use std::os::fd::{AsFd, OwnedFd};
@@ -20,7 +19,7 @@ use crate::theme::{self, Detected};
 
 /// What the terminal sent.
 #[derive(Debug)]
-pub(crate) enum Input {
+pub enum Input {
     Event(Event),
     /// The window changed size.
     Resized,
@@ -29,12 +28,12 @@ pub(crate) enum Input {
 }
 
 /// What the terminal answered to a query, up to its device attributes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Replies {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replies {
     /// Its colours, when it reported any.
-    pub(crate) colours: Option<Detected>,
+    pub colours: Option<Detected>,
     /// It accepted the kitty graphics query, when it was asked.
-    pub(crate) graphics: bool,
+    pub graphics: bool,
 }
 
 const ESC: u8 = 0x1b;
@@ -46,7 +45,7 @@ const ESC_WAIT: Duration = Duration::from_millis(20);
 
 /// Splits query replies out of terminal input and parses the rest.
 #[derive(Debug, Default)]
-pub(crate) struct Splitter {
+pub struct Splitter {
     parser: Parser,
     /// An OSC or APC sequence being read, from its `ESC ]` or `ESC _`.
     reply: Option<Vec<u8>>,
@@ -60,7 +59,7 @@ pub(crate) struct Splitter {
 
 impl Splitter {
     /// Takes bytes read from the terminal and appends what they complete.
-    pub(crate) fn feed(&mut self, bytes: &[u8], out: &mut Vec<Input>) {
+    pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<Input>) {
         let mut plain = Vec::with_capacity(bytes.len());
         for &b in bytes {
             if let Some(reply) = &mut self.reply {
@@ -106,12 +105,12 @@ impl Splitter {
     }
 
     /// Whether a lone Esc waits for what follows it.
-    pub(crate) fn waiting(&self) -> bool {
+    pub fn waiting(&self) -> bool {
         self.esc
     }
 
     /// Nothing followed a lone Esc: it was the Escape key.
-    pub(crate) fn idle(&mut self, out: &mut Vec<Input>) {
+    pub fn idle(&mut self, out: &mut Vec<Input>) {
         if std::mem::take(&mut self.esc) {
             self.parse(&[ESC], out);
         }
@@ -148,7 +147,7 @@ fn is_colour_reply(osc: &[u8]) -> bool {
 
 /// A complete reply to the graphics query: whether the terminal accepted it.
 fn graphics_reply(apc: &[u8]) -> Option<bool> {
-    let body = apc[2..].strip_prefix(crate::graphics::QUERY_REPLY)?;
+    let body = apc[2..].strip_prefix(crate::kitty::QUERY_REPLY)?;
     Some(body.starts_with(b"OK"))
 }
 
@@ -168,7 +167,7 @@ fn could_be_reply(sequence: &[u8]) -> bool {
 
 /// Reads the terminal on a thread, sending what it says until the receiver
 /// is gone.
-pub(crate) fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<()> {
+pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<()> {
     let tty: OwnedFd = if std::io::stdin().is_terminal() {
         rustix::io::dup(rustix::stdio::stdin())?
     } else {

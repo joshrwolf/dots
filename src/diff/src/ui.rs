@@ -11,7 +11,6 @@ use ratatui::style::{Color, Modifier, Style};
 use crate::app::{App, Body, FileTexts, FileView, Focus, Line, Mode};
 use crate::cards::{self, Placed};
 use crate::diff::FileDiff;
-use crate::graphics;
 use crate::highlight::{Lines, Role, Run};
 use crate::moves::Moved;
 use crate::plan::{Kind, Row};
@@ -588,17 +587,7 @@ fn draw_header(buf: &mut Buffer, app: &App, area: Rect, file: usize) {
     let Some(stream) = &app.stream else { return };
     let f = &stream.files[file];
     if let Some(&id) = app.header_images.get(&file) {
-        let style = Style::new().bg(p.header_bg).fg(graphics::image_color(id));
-        for (col, x) in (area.left()..area.right()).enumerate() {
-            let cell = &mut buf[(x, area.y)];
-            cell.reset();
-            let symbol = u16::try_from(col).ok().and_then(graphics::placeholder);
-            match symbol {
-                Some(symbol) => cell.set_symbol(&symbol).set_style(style),
-                // Past the image's last column.
-                None => cell.set_symbol(" ").set_style(Style::new().bg(p.header_bg)),
-            };
-        }
+        dots_tui::kitty::paint_placeholders(buf, area, id, p.header_bg);
         return;
     }
     fill(buf, area, Style::new().bg(p.header_bg).fg(p.fg));
