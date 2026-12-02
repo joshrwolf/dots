@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import register, {rexContext, openRexGoals} from '../extensions/rex/index.ts';
+import register, {
+  rexContext,
+  openRexGoals,
+  stripAutoRenameInstruction,
+} from '../extensions/rex/index.ts';
 
 const orientation = "You're running in a Rex terminal.\n";
+
+test('strips Rex manual first-turn session rename prompt while keeping orientation', () => {
+  const raw = [
+    "You're running in a Rex terminal.",
+    'Use the `rex` command to manage tabs.',
+    'Name the session as part of handling the first request that identifies the work.\nRun `rex session rename <label>` without waiting for the user to ask.',
+  ].join('\n\n');
+  assert.equal(
+    stripAutoRenameInstruction(raw),
+    "You're running in a Rex terminal.\n\nUse the `rex` command to manage tabs.",
+  );
+});
 
 test('asks Rex for its orientation only inside a Rex terminal', async () => {
   const calls = [];

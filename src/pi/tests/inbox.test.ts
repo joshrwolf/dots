@@ -120,6 +120,21 @@ test('an open inbox registers, acknowledges deliveries and unregisters', async (
       '{"ok":true,"state":"queued"}',
     );
     assert.deepEqual(received, [text]);
+    inbox.update({
+      sessionName: 'auth-retry',
+      summary: 'Fixing retry backoff.',
+      repo: 'dots',
+      branch: 'main',
+      state: 'working',
+      updatedAt: '2026-12-02T12:00:00.000Z',
+    });
+    const updated = JSON.parse(readFileSync(file, 'utf8')) as Registration;
+    assert.equal(updated.sessionName, 'auth-retry');
+    assert.equal(updated.summary, 'Fixing retry backoff.');
+    assert.equal(updated.repo, 'dots');
+    assert.equal(updated.branch, 'main');
+    assert.equal(updated.state, 'working');
+    assert.equal(updated.updatedAt, '2026-12-02T12:00:00.000Z');
     inbox.close();
     inbox.close();
     assert.equal(existsSync(file), false);

@@ -14,6 +14,10 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from '@earendil-works/pi-coding-agent';
+import {
+  SESSION_SUMMARY_EVENT,
+  type SessionSummarySnapshot,
+} from '../../src/host/session-summary.ts';
 
 /**
  * An inbox through which local tools, such as the dots-diff viewer, hand
@@ -39,10 +43,23 @@ export interface Registration {
   sessionId: string;
   sessionFile?: string | undefined;
   sessionName?: string | undefined;
+  summary?: string | undefined;
+  repo?: string | undefined;
+  branch?: string | undefined;
+  state?: 'idle' | 'working' | undefined;
+  updatedAt?: string | undefined;
   rexBlock?: string | undefined;
   cwd: string;
   socket: string;
 }
+
+/** Mutable metadata refreshed on a live registration. */
+export type RegistrationPatch = Partial<
+  Pick<
+    Registration,
+    'sessionName' | 'summary' | 'repo' | 'branch' | 'state' | 'updatedAt'
+  >
+>;
 
 /** How a delivery was taken. */
 export type Ack = 'started' | 'queued';
@@ -145,6 +162,28 @@ export class Inbox {
     return new Inbox(server, registration, file);
   }
 
+  /** Atomically updates mutable fields in the registration file. */
+  update(patch: RegistrationPatch): void {
+    let changed = false;
+    for (const [key, value] of Object.entries(patch)) {
+      if (
+        value !== undefined &&
+        (this.registration as unknown as Record<string, unknown>)[key] !== value
+      ) {
+        (this.registration as unknown as Record<string, unknown>)[key] = value;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const tmp = `${this.file}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify(this.registration), {mode: 0o600});
+      renameSync(tmp, this.file);
+    } catch {
+      rmSync(tmp, {force: true});
+    }
+  }
+
   /** Stops listening and unregisters; safe to call twice. */
   close(): void {
     this.server.close();
@@ -206,6 +245,19 @@ export default function (
     inbox?.close();
     inbox = undefined;
   };
+  pi.events.on(SESSION_SUMMARY_EVENT, (data: unknown) => {
+    if (!inbox || typeof data !== 'object' || data === null) return;
+    const snap = data as SessionSummarySnapshot;
+    inbox.update({
+      ...(snap.sessionName === undefined
+        ? {}
+        : {sessionName: snap.sessionName}),
+      ...(snap.summary === undefined ? {} : {summary: snap.summary}),
+      ...(snap.repo === undefined ? {} : {repo: snap.repo}),
+      ...(snap.branch === undefined ? {} : {branch: snap.branch}),
+      updatedAt: snap.updatedAt,
+    });
+  });
   pi.on('session_start', async (_event, ctx) => {
     close();
     // Workers and headless runs are reached through their owners.
@@ -218,6 +270,8 @@ export default function (
           sessionId: sm.getSessionId(),
           sessionFile: sm.getSessionFile(),
           sessionName: sm.getSessionName(),
+          state: 'idle',
+          updatedAt: new Date().toISOString(),
           rexBlock: env.REX_BLOCK,
           cwd: sm.getCwd(),
         },
@@ -229,6 +283,20 @@ export default function (
         'warning',
       );
     }
+  });
+  pi.on('agent_start', (_event, ctx) => {
+    inbox?.update({
+      sessionName: ctx.sessionManager.getSessionName(),
+      state: 'working',
+      updatedAt: new Date().toISOString(),
+    });
+  });
+  pi.on('agent_end', (_event, ctx) => {
+    inbox?.update({
+      sessionName: ctx.sessionManager.getSessionName(),
+      state: 'idle',
+      updatedAt: new Date().toISOString(),
+    });
   });
   pi.on('session_shutdown', close);
 }

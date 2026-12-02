@@ -78,23 +78,38 @@ export async function openRexGoals(
   );
 }
 
+/**
+ * Strips Rex's manual first-turn session-rename prompt; the session-namer
+ * extension owns Rex tab and single-tab session naming automatically.
+ */
+export function stripAutoRenameInstruction(text: string): string {
+  return text
+    .split(/\n{2,}/)
+    .filter(
+      para =>
+        !/\brex session rename\b/.test(para) ||
+        !/^Name the session\b/i.test(para.trim()),
+    )
+    .join('\n\n')
+    .trim();
+}
+
 /** Rex's orientation for this terminal, or undefined outside Rex or on any failure. */
 export async function rexContext(
   env: NodeJS.ProcessEnv,
   run: Run,
 ): Promise<string | undefined> {
-  // A worker is not the session's owner; the orientation (naming the session,
-  // and so on) is for the agent the user talks to.
+  // A worker is not the session's owner; the orientation is for the agent the
+  // user talks to.
   if (!env.REX_BLOCK || env.DOTS_WORKER_ID) return undefined;
   try {
-    const text = (
-      await run(rexBinary(env), [
-        '__internal',
-        'session-start',
-        '--agent',
-        'pi',
-      ])
-    ).trim();
+    const raw = await run(rexBinary(env), [
+      '__internal',
+      'session-start',
+      '--agent',
+      'pi',
+    ]);
+    const text = stripAutoRenameInstruction(raw);
     return text || undefined;
   } catch {
     // Matches Rex's own hook, which never blocks a session it cannot describe.
