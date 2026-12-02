@@ -203,11 +203,11 @@ pub(crate) fn pair_lines(
     if old_lines.is_empty() || new_lines.is_empty() {
         return Vec::new();
     }
-    let a: Vec<Vec<&str>> = old_lines
+    let a: Vec<Option<Vec<&str>>> = old_lines
         .clone()
         .map(|i| line_tokens(old.line(i)))
         .collect();
-    let b: Vec<Vec<&str>> = new_lines
+    let b: Vec<Option<Vec<&str>>> = new_lines
         .clone()
         .map(|i| line_tokens(new.line(i)))
         .collect();
@@ -215,7 +215,7 @@ pub(crate) fn pair_lines(
     let at = |i: usize, j: usize| (old_lines.start + offset(i), new_lines.start + offset(j));
     if m * n > PAIR_MAX_CELLS {
         return (0..m.min(n))
-            .filter(|&i| similarity(&a[i], &b[i]) >= PAIR_MIN_SIMILARITY)
+            .filter(|&i| similarity(a[i].as_deref(), b[i].as_deref()) >= PAIR_MIN_SIMILARITY)
             .map(|i| at(i, i))
             .collect();
     }
@@ -225,7 +225,7 @@ pub(crate) fn pair_lines(
     let mut best = vec![0f32; (m + 1) * width];
     for i in (0..m).rev() {
         for j in (0..n).rev() {
-            let s = similarity(&a[i], &b[j]);
+            let s = similarity(a[i].as_deref(), b[j].as_deref());
             let pair = if s >= PAIR_MIN_SIMILARITY {
                 best[(i + 1) * width + j + 1] + s - PAIR_MIN_SIMILARITY + f32::EPSILON
             } else {
@@ -254,13 +254,15 @@ pub(crate) fn pair_lines(
 
 /// How alike two lines are, from 0 to 1, by their words and symbols.
 pub(crate) fn line_similarity(a: &str, b: &str) -> f32 {
-    similarity(&line_tokens(a), &line_tokens(b))
+    similarity(line_tokens(a).as_deref(), line_tokens(b).as_deref())
 }
 
 /// A line's words and symbols, sorted, for comparing as multisets.
-fn line_tokens(line: &str) -> Vec<&str> {
+/// `None` when the line exceeds [`INLINE_MAX_BYTES`] so long lines are not
+/// mistaken for blank lines.
+fn line_tokens(line: &str) -> Option<Vec<&str>> {
     if line.len() > INLINE_MAX_BYTES {
-        return Vec::new();
+        return None;
     }
     let mut out = Vec::new();
     let mut rest = line.trim();
@@ -276,7 +278,7 @@ fn line_tokens(line: &str) -> Vec<&str> {
         rest = &rest[len..];
     }
     out.sort_unstable();
-    out
+    Some(out)
 }
 
 /// The Dice coefficient of two sorted token multisets.
@@ -284,7 +286,10 @@ fn line_tokens(line: &str) -> Vec<&str> {
     clippy::many_single_char_names,
     reason = "a, b, i, j follow the alignment's notation"
 )]
-fn similarity(a: &[&str], b: &[&str]) -> f32 {
+fn similarity(a: Option<&[&str]>, b: Option<&[&str]>) -> f32 {
+    let (Some(a), Some(b)) = (a, b) else {
+        return 0.0;
+    };
     if a.is_empty() && b.is_empty() {
         return PAIR_BLANK_SIMILARITY;
     }
@@ -648,6 +653,10 @@ mod tests {
     fn dissimilar_lines_stay_unpaired() {
         assert_eq!(pairs("one two three\n", "four five six\n"), vec![]);
         assert_eq!(pairs("", "x\n"), vec![]);
+        // Lines past the tokenisation bound are not mistaken for blank lines.
+        let long_a = format!("{}\n", "a".repeat(INLINE_MAX_BYTES + 1));
+        let long_b = format!("{}\n", "b".repeat(INLINE_MAX_BYTES + 1));
+        assert_eq!(pairs(&long_a, &long_b), vec![]);
     }
 
     #[test]

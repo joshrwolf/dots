@@ -84,7 +84,10 @@ impl SummaryQueue {
                         let (lock, cv) = &*queue;
                         let Ok(mut q) = lock.lock() else { return };
                         loop {
-                            if let Some(p) = q.pop_front() {
+                            if q.closed {
+                                return;
+                            }
+                            if let Some(p) = q.items.pop_front() {
                                 break p;
                             }
                             let Ok(next) = cv.wait(q) else { return };
@@ -108,7 +111,7 @@ impl SummaryQueue {
     /// Starts over with another repository's caches.
     pub(super) fn reset(&mut self) {
         if let Ok(mut q) = self.queue.0.lock() {
-            q.clear();
+            q.items.clear();
         }
         self.stats = SharedStats::default();
     }
@@ -117,19 +120,33 @@ impl SummaryQueue {
     pub(super) fn push(&self, path: PathBuf, urgent: bool) {
         let (lock, cv) = &*self.queue;
         let Ok(mut q) = lock.lock() else { return };
-        if let Some(i) = q.iter().position(|(p, _)| *p == path) {
+        if q.closed {
+            return;
+        }
+        if let Some(i) = q.items.iter().position(|(p, _)| *p == path) {
             if !urgent {
                 return;
             }
-            q.remove(i);
+            q.items.remove(i);
         }
         let item = (path, Arc::clone(&self.stats));
         if urgent {
-            q.push_front(item);
+            q.items.push_front(item);
         } else {
-            q.push_back(item);
+            q.items.push_back(item);
         }
         cv.notify_one();
+    }
+}
+
+impl Drop for SummaryQueue {
+    fn drop(&mut self) {
+        let (lock, cv) = &*self.queue;
+        if let Ok(mut q) = lock.lock() {
+            q.closed = true;
+            q.items.clear();
+        }
+        cv.notify_all();
     }
 }
 
@@ -166,6 +183,7 @@ impl Runtime {
                 generation,
                 worktree,
                 mode,
+                since,
                 result,
                 review,
             });
@@ -401,7 +419,7 @@ impl Runtime {
         let Some(stream) = &self.app.stream else {
             return;
         };
-        if stream.mode != repo::Mode::Base {
+        if stream.mode != repo::Mode::Base || stream.since {
             return;
         }
         let (added, removed, done) = stream.counts();
@@ -423,7 +441,13 @@ impl Runtime {
 /// that needs them so loading never delays the first frame.
 pub(super) type SharedStats = Arc<std::sync::OnceLock<Stats>>;
 
-pub(super) type Queue = Arc<(Mutex<VecDeque<(PathBuf, SharedStats)>>, Condvar)>;
+#[derive(Default)]
+pub(super) struct QueueState {
+    items: VecDeque<(PathBuf, SharedStats)>,
+    closed: bool,
+}
+
+pub(super) type Queue = Arc<(Mutex<QueueState>, Condvar)>;
 
 #[cfg(test)]
 mod tests {

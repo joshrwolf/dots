@@ -175,10 +175,12 @@ impl Stats {
         let clean = records.len() == total && bytes.len() % RECORD == 0;
         if !clean {
             // Rewrite: cut to the newest records, or drop a torn tail.
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             if let Some(dir) = path.parent() {
                 fs::create_dir_all(dir)?;
             }
-            let tmp = path.with_extension("tmp");
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp = path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
             let mut out = BufWriter::new(File::create(&tmp)?);
             for r in &records {
                 out.write_all(&r.encode())?;
@@ -330,7 +332,6 @@ struct Counted {
 }
 
 fn cache_path(common_dir: &Path) -> Option<PathBuf> {
-    use std::hash::{Hash as _, Hasher as _};
     let dir = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -338,12 +339,13 @@ fn cache_path(common_dir: &Path) -> Option<PathBuf> {
     let common = common_dir
         .canonicalize()
         .unwrap_or_else(|_| common_dir.to_owned());
-    let mut hasher = std::hash::DefaultHasher::new();
-    common.hash(&mut hasher);
-    Some(
-        dir.join("dots-diff")
-            .join(format!("{:016x}.lines", hasher.finish())),
+    let id = gix::objs::compute_hash(
+        gix::hash::Kind::Sha1,
+        gix::object::Kind::Blob,
+        common.as_os_str().as_encoded_bytes(),
     )
+    .ok()?;
+    Some(dir.join("dots-diff").join(format!("{id}.lines")))
 }
 
 /// A worktree's changes against its base (see [`repo::Mode::Base`]), counted

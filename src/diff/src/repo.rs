@@ -565,9 +565,13 @@ impl Reader {
         let id = gix::objs::compute_hash(self.repo.object_hash(), gix::object::Kind::Blob, &data)?;
         let path = self.seen.join(id.to_string());
         if !self.repo.has_object(id) && !path.exists() {
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             std::fs::create_dir_all(&self.seen)
                 .with_context(|| format!("creating {}", self.seen.display()))?;
-            let tmp = path.with_extension("tmp");
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp = self
+                .seen
+                .join(format!("{id}.tmp.{}.{seq}", std::process::id()));
             std::fs::write(&tmp, &data).with_context(|| format!("writing {}", tmp.display()))?;
             std::fs::rename(&tmp, &path).with_context(|| format!("writing {}", path.display()))?;
         }

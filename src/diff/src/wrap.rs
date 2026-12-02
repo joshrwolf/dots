@@ -50,7 +50,7 @@ fn wrap_into(text: &str, width: u16, emit: &mut dyn FnMut(Segment)) {
         .chars()
         .take_while(|c| c.is_whitespace())
         .map(char_width)
-        .sum();
+        .fold(0, u16::saturating_add);
     let lead_bytes = text.len() - text.trim_start().len();
     let indent = if width.saturating_sub(lead) >= (width / 2).max(1) {
         lead
@@ -130,6 +130,9 @@ mod tests {
     fn deep_indentation_is_dropped_when_it_would_crowd_the_text() {
         let line = format!("{}abcdefghij", " ".repeat(8));
         assert_eq!(texts(&line, 10), vec![("        ab", 0), ("cdefghij", 0)]);
+        // Leading whitespace past u16::MAX saturates instead of overflowing.
+        let huge = format!("{}x", " ".repeat(70_000));
+        assert!(wrapped_height(&huge, 80) > 1);
     }
 
     #[test]

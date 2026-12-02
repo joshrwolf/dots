@@ -124,11 +124,18 @@ impl Sessions {
         for line in bytes[..complete].split(|&b| b == b'\n') {
             parsed.line(line);
         }
-        parsed.offset += complete as u64;
+        // A single line longer than MAX_READ has no newline in this chunk;
+        // skip past it so the next pass makes progress instead of rereading.
+        let advanced = if complete == 0 && bytes.len() as u64 == MAX_READ {
+            bytes.len() as u64
+        } else {
+            complete as u64
+        };
+        parsed.offset += advanced;
         // Unchanged once everything up to the end is read.
         if parsed.offset == len {
             (parsed.len, parsed.modified) = (len, modified);
-        } else if complete > 0 {
+        } else if advanced > 0 {
             self.behind = true;
         }
         Ok(parsed)

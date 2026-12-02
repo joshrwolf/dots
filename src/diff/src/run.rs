@@ -40,6 +40,7 @@ pub(crate) enum Msg {
         generation: u64,
         worktree: PathBuf,
         mode: repo::Mode,
+        since: bool,
         result: Result<Changes, String>,
         /// The worktree's Git directory and saved review.
         review: Result<(PathBuf, review::State), String>,
@@ -516,6 +517,7 @@ impl Runtime {
                 generation,
                 worktree,
                 mode,
+                since,
                 result,
                 review,
             } => {
@@ -531,7 +533,7 @@ impl Runtime {
                         }
                         self.pipeline.state = Some(changes.state.clone());
                         self.pipeline.source = Some((changes.repo.clone(), changes.root.clone()));
-                        self.app.message = self.app.install(worktree, mode, changes, review);
+                        self.app.message = self.app.install(worktree, mode, since, changes, review);
                         self.pipeline.epoch += 1;
                         self.spawn_diffs();
                         self.resolve();

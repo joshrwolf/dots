@@ -75,7 +75,7 @@ fn loaded(
     let sources = app.attribution_sources();
     let attribution = (!sources.is_empty())
         .then(|| crate::attribution::Sessions::default().attribute(&wt, &sources));
-    app.message = app.install(wt, mode, changes, review).or(problem);
+    app.message = app.install(wt, mode, false, changes, review).or(problem);
     app.set_attribution(attribution);
     for (i, (body, texts)) in bodies.into_iter().enumerate() {
         app.set_body(i, body, texts);
@@ -259,7 +259,7 @@ pub fn bench(options: &Bench) -> Result<String> {
         let (local, root) = (changes.repo.to_thread_local(), changes.root.clone());
         let mut reader = Reader::new(changes.repo.to_thread_local(), root.clone());
         let review = Err("the bench reads no review".to_owned());
-        app.install(wt.clone(), Mode::Base, changes, review);
+        app.install(wt.clone(), Mode::Base, false, changes, review);
         let mut terminal = Terminal::new(TestBackend::new(options.width, options.height))?;
         terminal.draw(|f| ui::draw(f, &mut app))?;
         let rows = app.areas.diff.height;

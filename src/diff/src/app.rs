@@ -491,6 +491,7 @@ fn row_height(row: &Row, texts: &FileTexts, widths: (u16, u16)) -> u32 {
 struct Keys {
     worktree: PathBuf,
     mode: repo::Mode,
+    since: bool,
     base: String,
     target: Target,
 }
@@ -509,6 +510,8 @@ pub(crate) struct Stream {
     pub(crate) worktree: PathBuf,
     pub(crate) base: String,
     pub(crate) mode: repo::Mode,
+    /// Filtered to changes since the last sent review.
+    pub(crate) since: bool,
     pub(crate) target: Target,
     pub(crate) files: Vec<FileView>,
     /// Start line of each file block; one longer than `files`.
@@ -527,6 +530,7 @@ impl Stream {
             worktree: keys.worktree,
             base: keys.base,
             mode: keys.mode,
+            since: keys.since,
             target: keys.target,
             offsets: vec![0; files.len() + 1],
             laid_out: None,
@@ -762,6 +766,7 @@ impl App {
         &mut self,
         worktree: PathBuf,
         mode: repo::Mode,
+        since: bool,
         changes: Changes,
         review: Result<(PathBuf, review::State), String>,
     ) -> Option<String> {
@@ -776,6 +781,7 @@ impl App {
         let keys = Keys {
             worktree,
             mode,
+            since,
             base: changes.base,
             target: changes.target,
         };
@@ -817,6 +823,7 @@ impl App {
         let keys = Keys {
             worktree: stream.worktree.clone(),
             mode: stream.mode,
+            since: stream.since,
             base: stream.base.clone(),
             target: stream.target,
         };
@@ -1641,6 +1648,7 @@ pub(crate) mod fixture {
         Keys {
             worktree: "/r".into(),
             mode: repo::Mode::Base,
+            since: false,
             base: "main".into(),
             target: target(),
         }

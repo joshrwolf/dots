@@ -240,7 +240,7 @@ impl Refs {
                     counted.insert(commit, n);
                 }
             }
-            if !counted.is_empty() || commits.is_empty() {
+            if !counted.is_empty() || commits.is_empty() || limit == u64::MAX {
                 return Ok(counted);
             }
             limit = limit.saturating_mul(8);

@@ -123,7 +123,6 @@ pub(crate) fn resolve(
         .collect();
     owned.sort_by_key(|(w, _)| std::cmp::Reverse(w.updated_at));
     let mut parents: Vec<&Agent> = owned.iter().map(|(_, a)| *a).collect();
-    parents.dedup_by(|a, b| a.session_id == b.session_id);
     parents.sort_by(|a, b| a.session_id.cmp(&b.session_id));
     parents.dedup_by(|a, b| a.session_id == b.session_id);
     match (parents.as_slice(), owned.first()) {
