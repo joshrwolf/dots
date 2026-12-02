@@ -4,6 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {Inbox} from '../extensions/inbox/index.ts';
+import {
+  ToolExecutionComponent,
+  initTheme,
+} from '@earendil-works/pi-coding-agent';
+import {
+  ProcessTerminal,
+  TuiMainScreen,
+  stripTerminalSequences,
+} from '@earendil-works/pi-tui';
+import {rendererResolver} from '../extensions/ui/index.ts';
 import peersExtension, {
   deliverLocalSocket,
   listAllPeers,
@@ -391,4 +401,59 @@ test('extension registers peer_list and peer_send tools', () => {
     },
   );
   assert.deepEqual([...tools.keys()].sort(), ['peer_list', 'peer_send']);
+});
+
+test('peer_list and peer_send collapse by default and expand to full text', () => {
+  initTheme('dark', false);
+  const tui = new TuiMainScreen(new ProcessTerminal());
+  const resolve = rendererResolver();
+
+  const listView = new ToolExecutionComponent(
+    'peer_list',
+    'call-1',
+    {},
+    {outputPad: 0},
+    resolve('peer_list', () => undefined),
+    tui,
+    '/dev/dots',
+  );
+  listView.updateResult({
+    content: [
+      {type: 'text', text: '- [local pid:10] alpha\n- [linux-pet pid:20] beta'},
+    ],
+    details: {peers: [{pid: 10}, {pid: 20}], unreachable: []},
+    isError: false,
+  });
+  const listCollapsed = stripTerminalSequences(listView.render(100).join('\n'));
+  assert.match(listCollapsed, /peer\s+list/);
+  assert.match(listCollapsed, /2 peers/);
+  assert.doesNotMatch(listCollapsed, /alpha/);
+
+  listView.setExpanded(true);
+  const listExpanded = stripTerminalSequences(listView.render(100).join('\n'));
+  assert.match(listExpanded, /alpha/);
+  assert.match(listExpanded, /beta/);
+
+  const sendView = new ToolExecutionComponent(
+    'peer_send',
+    'call-2',
+    {to: '@beta@linux-pet', text: 'check status'},
+    {outputPad: 0},
+    resolve('peer_send', () => undefined),
+    tui,
+    '/dev/dots',
+  );
+  sendView.updateResult({
+    content: [{type: 'text', text: 'Delivered to beta (linux-pet pid 20).'}],
+    details: {host: 'linux-pet', pid: 20, label: 'beta', mode: 'followUp'},
+    isError: false,
+  });
+  const sendCollapsed = stripTerminalSequences(sendView.render(100).join('\n'));
+  assert.match(sendCollapsed, /peer\s+send\s+beta/);
+  assert.match(sendCollapsed, /queued/);
+  assert.doesNotMatch(sendCollapsed, /Delivered to beta/);
+
+  sendView.setExpanded(true);
+  const sendExpanded = stripTerminalSequences(sendView.render(100).join('\n'));
+  assert.match(sendExpanded, /Delivered to beta/);
 });

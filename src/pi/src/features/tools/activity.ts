@@ -60,6 +60,7 @@ const wakeNames: readonly string[] = [
   'wake_cancel',
   'wake_run',
 ];
+const peerNames: readonly string[] = ['peer_list', 'peer_send'];
 const verbs: Record<string, string> = {
   job_start: 'start',
   job_status: 'inspect',
@@ -73,6 +74,8 @@ const verbs: Record<string, string> = {
   wake_list: 'list',
   wake_cancel: 'cancel',
   wake_run: 'run',
+  peer_list: 'list',
+  peer_send: 'send',
 };
 
 interface ActivityModel {
@@ -138,13 +141,16 @@ class ActivityView implements PresentationView<ActivityModel> {
     }
     const worker = workerNames.includes(model.name);
     const wake = wakeNames.includes(model.name);
+    const peer = peerNames.includes(model.name);
     const kind = worker
       ? 'worker'
       : wake
         ? 'wake'
-        : model.name.startsWith('job_')
-          ? 'job'
-          : model.name;
+        : peer
+          ? 'peer'
+          : model.name.startsWith('job_')
+            ? 'job'
+            : model.name;
     let title = [verbs[model.name], model.label].filter(Boolean).join(' ');
     const notices: Notice[] = [];
     const status = duration(result, expanded);
@@ -290,6 +296,33 @@ class ActivityView implements PresentationView<ActivityModel> {
             (model.name === 'wake' || model.name === 'wake_cancel')
           )
             body = undefined;
+        }
+        if (peer && one) {
+          if (model.name === 'peer_list' && Array.isArray(one.peers)) {
+            const count = one.peers.length;
+            status.push(segment(`${count} ${count === 1 ? 'peer' : 'peers'}`));
+            if (Array.isArray(one.unreachable) && one.unreachable.length > 0) {
+              const n = one.unreachable.length;
+              notices.push({
+                text: `${n} host${n === 1 ? '' : 's'} unreachable`,
+                severity: 'warning',
+              });
+            }
+            if (!expanded && !result.image) body = undefined;
+          } else if (model.name === 'peer_send') {
+            const target = string(one.label) ?? model.label;
+            title = [verbs[model.name], target].filter(Boolean).join(' ');
+            const mode = string(one.mode);
+            if (mode)
+              status.push(
+                segment(
+                  mode === 'followUp' ? 'queued' : 'delivered',
+                  'muted',
+                  100,
+                ),
+              );
+            if (!expanded && !result.image) body = undefined;
+          }
         }
         if (Array.isArray(model.details)) {
           status.push(
