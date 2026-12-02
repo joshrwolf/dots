@@ -18,10 +18,12 @@ commands, design associations or thresholds, or weaken controls to evade a gate.
 ## Inspect, fix and repeat
 
 Use dots evidence and review workflows, supplemented by native tools for
-unsupported surfaces. Read complete conversations, top-level reviews, bot
-summaries and carried findings—not just unresolved inline threads or the newest
-round. Track which head, merge revision and run attempt each observation covers.
-Include external providers, change-selected jobs and delayed downstream checks.
+unsupported surfaces (including any external CI/check CLI from companion
+context skills such as `shipping-context`). Read complete conversations,
+top-level reviews, bot summaries and carried findings—not just unresolved inline
+threads or the newest round. Track which head, merge revision and run attempt
+each observation covers. Include external providers, change-selected jobs and
+delayed downstream checks.
 
 Use bounded wakes for fresh observations, about two minutes apart during active
 monitoring with backoff when appropriate. Saved snapshots and watcher exits are

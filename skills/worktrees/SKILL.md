@@ -1,12 +1,12 @@
 ---
 name: worktrees
-description: "Personal policy for choosing, reusing, and cleaning up agent worktrees with Worktrunk (wt). Use before selecting an isolated checkout. Upstream's worktrunk skill and wt --help own the CLI mechanics."
+description: "Personal policy for choosing, reusing, and cleaning up agent worktrees with Worktrunk (`wt`). Use before selecting an isolated checkout; `wt --help` owns CLI mechanics."
 ---
 
 # Worktrees
 
-Policy only; use upstream's `worktrunk` skill or `wt COMMAND --help` for
-mechanics. Goals and tasks own intent and progress; the harness owns workers.
+Policy only; use `wt COMMAND --help` for mechanics. Goals and tasks own intent
+and progress; the harness owns workers.
 
 ## Choose the checkout
 
@@ -28,7 +28,9 @@ Use `wt switch --create BRANCH --base REF --no-cd --format json`, or
 the worker's or command's working directory. Create worktrees in the
 coordinating session, never with plain `git worktree add`.
 
-- Name branches for the work, not for models or worker numbers.
+- Name branches for the work, not for models or worker numbers. Never end a
+  branch name with `-g<hex>` (git parses it as a `describe` suffix and
+  `wt switch --create` resolves it to an unrelated commit).
 - Choose the base explicitly; wt defaults to the default branch, not HEAD. A new
   worktree does not see uncommitted changes from another checkout.
 - Never pass `--yes` to approve project hooks or `--clobber` to force a path;
