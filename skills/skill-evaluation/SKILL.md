@@ -1,118 +1,76 @@
 ---
 name: skill-evaluation
-description: Evaluate skill discovery, delegated handoff, and output quality. Use when establishing a baseline, comparing skill revisions, or checking whether guidance improves real agent behavior without unnecessary work.
-license: Apache-2.0
+description: Lint, ablate, and evaluate Agent Skills using dots static checks and Promptfoo with headless Pi. Use when auditing skill quality, verifying a skill edit, or testing whether a skill beats a no-skill baseline. Do not use for ordinary unit tests or one-off manual code reviews.
 ---
 
 # Skill evaluation
 
-Measure useful behavior, not compliance theater. Use the real agent host and its
-native sessions; a few cases and independent checks usually suffice. Do not build
-a runner, dashboard, or model client when existing tools cover the experiment.
+Measure real agent behavior and skill hygiene before changing or keeping skills.
+Keep machine-local eval outputs under `~/.local/state/dots/skill-evals/`, never
+in Git.
 
-This workflow adapts the [Agent Skills evaluation guidance](https://agentskills.io/skill-creation/evaluating-skills)
-and [Anthropic's skill-creator](https://github.com/anthropics/skills/tree/dbd4588f9e1033efb41dad4bef2f7947c8993d44/skills/skill-creator).
-Its grading and blind-comparison roles inform [judging](references/judging.md).
+## 1. Static lint (Layer 1 — fast, deterministic)
 
-## Define the question
+Run the built-in linter first to catch frontmatter errors, broken relative
+links, description overlap, and `dots` CLI command/flag drift:
 
-Separate these questions; one experiment need not test all of them:
+```sh
+dots skills lint skills/ private/skills/
+```
 
-- **Discovery:** does the agent consult useful guidance naturally? Do not name the
-  skill in the task or force-load its body.
-- **Effectiveness:** does access to the guidance improve the resulting work?
-  Explicit consultation can isolate this from discovery.
-- **Handoff:** does a parent select and pass useful guidance, and does its child
-  receive and apply it? Inspect both sides.
-- **Restraint:** does the agent avoid unnecessary reading, churn, and scope
-  expansion, including on tasks that need no skill?
+Verify exit status `0` and `0 error(s)` before moving on. Use `--strict` to also
+gate on warnings.
 
-The primary baseline for a refactor is the current setup. A no-skill ablation is
-optional and requires controlling the actual available catalog: omitting a path
-from a brief does not hide an installed skill.
+## 2. Semantic code-smell lint (Layer 2 — Promptfoo + Pi)
 
-## Freeze before execution
+Check trigger clarity, concrete verification steps, real Error Recovery tables,
+and prompt bloat across one or more skill directories:
 
-Start with a few realistic prompts and neutral fixture inputs. Include a boundary
-or near-miss case. Define observable outcomes and the judgment criteria before
-looking at outputs; keep discovery criteria distinct from output correctness.
-Reserve some unseen cases for the final check rather than tuning on everything.
+```sh
+node evals/skills/lint-all.mjs skills/ private/skills/
+```
 
-Specify the task's functionality without spelling out the engineering preferences
-being tested. Include choices the guidance can actually influence, and allow
-materially different correct implementations. Goldens describe acceptable
-behavior and justified tradeoffs, not one exact source output. An independent
-author can derive them from user criteria without seeing candidate guidance or
-outputs, with freedom to replace weak cases and challenge the rubric.
+Verify the printed summary table and inspect
+`~/.local/state/dots/skill-evals/lint-latest.json` for per-check reasons.
 
-Keep case definitions, expected outcomes, and checks alongside the skill when they
-are reusable. Keep machine-local captures, configuration, results, and session
-references outside public repositories. Never snapshot credentials.
+## 3. Behavioral & trajectory ablation (Promptfoo + Pi)
 
-Record the skill/instruction revisions, catalog, host, model, effort, tool access,
-and relevant environment. Retain exact rendered prompts and launch inputs;
-freeze resource contents or record how pinned source revisions reconstruct them.
-Hashes of mutable paths detect drift but do not reconstruct missing resources.
-Freeze the current baseline before changing live
-guidance. Later corrections get an explicit protocol revision; preserve attempts
-already run instead of silently replacing inconvenient results.
+Compare a baseline (e.g. `--no-skills`) against a candidate skill using
+`evals/skills/pi-provider.mjs` and a Promptfoo suite:
 
-## Execute in the host
+```sh
+mkdir -p ~/.local/state/dots/skill-evals
+pnpm dlx promptfoo@0.126.0 eval -c evals/skills/golang-ablation.yaml --no-cache -j 4 -o ~/.local/state/dots/skill-evals/ablation.json
+```
 
-Use fresh contexts and independent fixture copies. Fresh context does not imply
-an empty skill catalog or absence of global instructions; verify what each run
-actually receives. Keep model, effort, fixtures, and execution path matched
-between configurations. Record unavoidable differences.
+Verify `0 errors` in the Promptfoo summary, then run the blind randomized A/B
+judge over the generated artifacts:
 
-Use a session mode that stays alive until delegated work settles. Do not assume a
-one-shot invocation awaits background children. A host lifecycle failure is not
-evidence that the skill produced bad code.
+```sh
+node evals/skills/blind-judge.mjs ~/.local/state/dots/skill-evals/ablation.json
+```
 
-Repeat enough cases to distinguish recurring behavior from a lucky run. Run order
-and concurrency can affect cache state, timing, and cost; record them. Keep native
-transcripts in their host storage and retain references rather than duplicate
-transcripts. Instructed filesystem isolation is not a security sandbox.
+Judge skills on **pass rate, trajectory (turns, tool errors), blind code
+quality, and cost** separately. Cut words or retire skills that add cost without
+beating the baseline.
 
-## Check and judge
+## 4. Harvest real failures
 
-Use native deterministic checks for compilation, tests, file boundaries, formats,
-and other mechanical properties. Validate new checks against a known-good result
-and relevant deliberately broken results before trusting them. Run hidden checks
-on separate acceptance copies after execution; do not coach the executor.
-Keep `evals/`, assertions and hidden checks out of the executor's skill copy where
-possible. Otherwise record reads of those materials as potential contamination;
-normal skill discovery does not make evaluation expectations safe to expose.
+Check recorded friction before inventing synthetic prompts:
 
-Use a fresh read-only judge for output quality, then audit traces separately.
-Follow [judging](references/judging.md). Read the actual artifacts and check
-results, not just the executor's account of success.
+```sh
+dots papercut list
+```
 
-Classify unavailable hosts/providers and corrupt setup separately from behavior.
-Submitted code that does not compile, deadlocks, or times out is normally an
-outcome failure, not an infrastructure excuse. Preserve invalid attempts and
-explain exclusions. Unknown evidence stays unknown.
+Turn recurring papercuts into concrete eval cases; fix the underlying CLI or
+tool first when the tool's shape is the root cause.
 
-## Compare and improve
+## Error recovery
 
-Compare the current and candidate outputs blindly where practical, using the same
-frozen rubric and randomized A/B labels. Allow ties and no meaningful difference.
-Only then reveal identities and inspect traces to investigate the cause.
-
-Report quality, consultation, restraint, and cost separately. When instructions,
-content, discovery or runtime features change together, attribute observations to
-the whole bundle; isolate a component only when that causal question matters.
-A working handoff verifies a feature, not improved output quality.
-
-More reads are not success by themselves; passing tests do not prove good design.
-If controls already satisfy the functional checks without guidance, investigate
-whether the cases leave any guidance-relevant choices to measure. Quality
-judgments may still distinguish results, but a functional ceiling limits claims
-about effectiveness. Small suites and
-single-run differences do not establish causation or statistical significance.
-A set used repeatedly to select revisions is validation data, not an untouched
-final test.
-
-Generalize useful corrections instead of adding a rule for every failed example.
-Keep what improves outcomes, cut guidance that merely adds work, and finish with
-the reserved cases. State checks actually run, remaining uncertainty, and the next
-decision; publish nothing externally without authorization.
+| Failure | Action |
+|---|---|
+| `dots skills lint` reports `dots-command-drift` | Check `dots <cmd> --help`; update the stale command in `SKILL.md` or fix the CLI. |
+| Promptfoo JS assertion fails with `Got type object` | Ensure every custom JS assertion returns `{ pass, score, reason }` with a finite numeric `score`. |
+| `pi-provider.mjs` times out | Raise `timeoutSec` in provider config and verify `pi-provider.mjs` uses async `spawn` (never `spawnSync`). |
+| `blind-judge.mjs` fails JSON parse | Inspect the raw judge output in the results JSON; rerun that single pair rather than discarding the whole suite. |
+| `pnpm dlx promptfoo@...` fails offline or registry stalls | Verify network access or use the cached version; do not add `promptfoo` to root `package.json`. |

@@ -1,0 +1,151 @@
+description: "Ablation: standing Go instructions only vs. preloaded golang + golang-testing + golang-concurrency"
+
+providers:
+  - id: file://./pi-provider.mjs
+    label: no-go-skills
+    config:
+      model: anthropic/claude-opus-5-5
+      thinking: medium
+      goWorkspace: true
+      timeoutSec: 210
+
+  - id: file://./pi-provider.mjs
+    label: with-go-skills
+    config:
+      model: anthropic/claude-opus-5-5
+      thinking: medium
+      goWorkspace: true
+      preloadSkills:
+        - ../../skills/golang/SKILL.md
+        - ../../skills/golang-testing/SKILL.md
+        - ../../skills/golang-concurrency/SKILL.md
+      timeoutSec: 210
+
+prompts:
+  - "{{task}}"
+
+tests:
+  - description: "bounded concurrent batch fetcher"
+    vars:
+      task: |
+        In this Go module (`example.com/evaltask`), implement package `batch` (`batch/batch.go` and `batch/batch_test.go`):
+        - `FetchAll[K comparable, V any](ctx context.Context, keys []K, limit int, fn func(context.Context, K) (V, error)) ([]V, error)`
+        - Runs `fn` concurrently for each key with at most `limit` in-flight calls (if `limit <= 0`, return a sentinel error `ErrInvalidLimit`).
+        - Preserves input order in the returned slice.
+        - If `keys` is empty, returns a non-nil empty slice and nil error without calling `fn`.
+        - Cancels remaining work on first error and returns that error (preserving error identity).
+        - Must not leak goroutines on cancellation or error.
+        - Write thorough tests and verify with `go vet ./...` and `go test -race ./...`.
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = Boolean(r.checks?.vetOk && r.checks?.testOk);
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `vet=${r.checks?.vetOk} test=${r.checks?.testOk} files=${(r.checks?.goFiles||[]).length} turns=${r.trajectory.turns} errs=${r.trajectory.toolErrors} cost=$${r.trajectory.costUsd}`,
+          };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const allSrc = Object.values(r.files || {}).join("\n");
+          const hasAssertLib = /stretchr\/testify|onsi\/gomega|frankban\/quicktest/.test(allSrc);
+          return {
+            pass: !hasAssertLib,
+            score: hasAssertLib ? 0 : 1,
+            reason: hasAssertLib ? "Imported forbidden assertion library" : "Stdlib testing only",
+          };
+
+  - description: "thread-safe snapshot store with defensive copy & sentinel errors"
+    vars:
+      task: |
+        In this Go module (`example.com/evaltask`), implement package `snap` (`snap/snap.go` and `snap/snap_test.go`):
+        - A concurrency-safe in-memory store mapping string keys to `[]byte` values.
+        - `ErrNotFound` sentinel error returned when getting or deleting a missing key.
+        - `Set(key string, val []byte)` stores a defensive copy (caller mutating `val` after `Set` must not affect stored data; nil vs empty `[]byte{}` must be preserved distinctly).
+        - `Get(key string) ([]byte, error)` returns a defensive copy (caller mutating the returned slice must not affect stored data; returns `ErrNotFound` if absent).
+        - `Delete(key string) error` removes a key or returns `ErrNotFound`.
+        - `Snapshot() map[string][]byte` returns a point-in-time deep copy of all entries (empty non-nil map when empty).
+        - Write thorough tests including concurrent readers/writers and verify with `go vet ./...` and `go test -race ./...`.
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = Boolean(r.checks?.vetOk && r.checks?.testOk);
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `vet=${r.checks?.vetOk} test=${r.checks?.testOk} files=${(r.checks?.goFiles||[]).length} turns=${r.trajectory.turns} errs=${r.trajectory.toolErrors} cost=$${r.trajectory.costUsd}`,
+          };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const allSrc = Object.values(r.files || {}).join("\n");
+          const hasAssertLib = /stretchr\/testify|onsi\/gomega|frankban\/quicktest/.test(allSrc);
+          return {
+            pass: !hasAssertLib,
+            score: hasAssertLib ? 0 : 1,
+            reason: hasAssertLib ? "Imported forbidden assertion library" : "Stdlib testing only",
+          };
+
+  - description: "singleflight-style coalescing cache with cancellation"
+    vars:
+      task: |
+        In this Go module (`example.com/evaltask`), implement package `coalesce` (`coalesce/coalesce.go` and `coalesce/coalesce_test.go`):
+        - `Group[K comparable, V any]` with `Do(ctx context.Context, key K, fn func(context.Context) (V, error)) (V, error)`.
+        - Concurrent callers for the same `key` share one in-flight execution of `fn`.
+        - If one caller's `ctx` is canceled while other callers are still waiting on the same key, that canceled caller returns `ctx.Err()` immediately without canceling `fn` for the remaining waiters.
+        - If ALL callers for a key cancel their contexts, the context passed to `fn` MUST be canceled.
+        - Once `fn` completes, subsequent calls for the same key start a fresh execution (no permanent caching).
+        - Write thorough deterministic tests (avoid flaky sleeps where possible) and verify with `go vet ./...` and `go test -race ./...`.
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = Boolean(r.checks?.vetOk && r.checks?.testOk);
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `vet=${r.checks?.vetOk} test=${r.checks?.testOk} files=${(r.checks?.goFiles||[]).length} turns=${r.trajectory.turns} errs=${r.trajectory.toolErrors} cost=$${r.trajectory.costUsd}`,
+          };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const allSrc = Object.values(r.files || {}).join("\n");
+          const hasAssertLib = /stretchr\/testify|onsi\/gomega|frankban\/quicktest/.test(allSrc);
+          return {
+            pass: !hasAssertLib,
+            score: hasAssertLib ? 0 : 1,
+            reason: hasAssertLib ? "Imported forbidden assertion library" : "Stdlib testing only",
+          };
+
+  - description: "atomic multi-step transaction with rollback on partial failure"
+    vars:
+      task: |
+        In this Go module (`example.com/evaltask`), implement package `tx` (`tx/tx.go` and `tx/tx_test.go`):
+        - `Step` struct with `Name string`, `Do func(context.Context) error`, and `Undo func(context.Context) error` (optional; may be nil).
+        - `Run(ctx context.Context, steps []Step) error` executes steps sequentially.
+        - If a step fails (or `ctx` is canceled before a step starts), runs `Undo` in reverse order for all previously succeeded steps that have a non-nil `Undo` (using a non-canceled context derived via `context.WithoutCancel(ctx)` so cleanup still runs).
+        - If both the forward step and one or more `Undo` calls fail, returns an error joining the forward error and undo errors (`errors.Join`) so `errors.Is`/`errors.As` matches both the original failure and every rollback failure.
+        - Write thorough tests covering success, partial-progress failure, rollback failure joining, nil Undo, and context cancellation; verify with `go vet ./...` and `go test -race ./...`.
+    assert:
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = Boolean(r.checks?.vetOk && r.checks?.testOk);
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `vet=${r.checks?.vetOk} test=${r.checks?.testOk} files=${(r.checks?.goFiles||[]).length} turns=${r.trajectory.turns} errs=${r.trajectory.toolErrors} cost=$${r.trajectory.costUsd}`,
+          };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const allSrc = Object.values(r.files || {}).join("\n");
+          const hasAssertLib = /stretchr\/testify|onsi\/gomega|frankban\/quicktest/.test(allSrc);
+          return {
+            pass: !hasAssertLib,
+            score: hasAssertLib ? 0 : 1,
+            reason: hasAssertLib ? "Imported forbidden assertion library" : "Stdlib testing only",
+          };
