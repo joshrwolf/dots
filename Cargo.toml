@@ -13,6 +13,7 @@ members = [
     "src/github/watch",
     "src/pick",
     "src/diff",
+    "src/tree-sitter-cue",
 ]
 
 [workspace.package]
@@ -31,6 +32,7 @@ dots-memory = { path = "src/memory" }
 dots-process = { path = "src/process" }
 dots-substrate = { path = "src/substrate" }
 dots-pick = { path = "src/pick" }
+tree-sitter-cue = { path = "src/tree-sitter-cue" }
 tokio = { version = "1", features = ["rt", "sync", "time", "net", "io-util", "macros", "fs", "process"] }
 anyhow = "1"
 hex = "0.4"

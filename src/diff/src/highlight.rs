@@ -64,7 +64,7 @@ impl Role {
                 }
             }
             "type" | "namespace" | "module" => Role::Type,
-            "constant" | "boolean" | "number" | "float" => Role::Constant,
+            "constant" | "boolean" | "number" | "float" | "symbol" => Role::Constant,
             "operator" => Role::Operator,
             "punctuation" => Role::Punctuation,
             "property" | "field" => Role::Property,
@@ -131,6 +131,12 @@ pub(crate) fn language(path: &str) -> Option<&'static str> {
         ".zshrc" | ".zshenv" | ".zprofile" | ".zlogin" | ".zlogout" | "zshrc" | "zshenv"
         | "zprofile" => return Some("zsh"),
         _ if name.ends_with(".tfvars") => return Some("hcl"),
+        _ if std::path::Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cue")) =>
+        {
+            return Some("cue");
+        }
         _ => {}
     }
     let lang = arborium::detect_language(path)?;
@@ -143,6 +149,7 @@ const SUPPORTED: &[&str] = &[
     "c",
     "cpp",
     "css",
+    "cue",
     "diff",
     "dockerfile",
     "go",
@@ -169,6 +176,21 @@ const SUPPORTED: &[&str] = &[
     "yaml",
     "zsh",
 ];
+
+/// Creates a highlighter with the bundled arborium grammars and any
+/// extra grammars registered in-tree (currently CUE).
+pub(crate) fn highlighter() -> arborium::Highlighter {
+    let store = Arc::new(arborium::GrammarStore::new());
+    let cue = arborium::advanced::CompiledGrammar::new(arborium::advanced::GrammarConfig {
+        language: tree_sitter_cue::LANGUAGE.into(),
+        highlights_query: tree_sitter_cue::HIGHLIGHTS_QUERY,
+        injections_query: tree_sitter_cue::INJECTIONS_QUERY,
+        locals_query: tree_sitter_cue::LOCALS_QUERY,
+    })
+    .expect("built-in CUE grammar compiles");
+    store.insert("cue", Arc::new(cue));
+    arborium::Highlighter::with_store(store)
+}
 
 /// Colours one whole file. Inner captures win over the ones enclosing them,
 /// and later query patterns win ties, as tree-sitter intends.
@@ -265,7 +287,7 @@ impl Pool {
         let queue = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
         let in_flight = Arc::new(Mutex::new(HashSet::new()));
         let done = Arc::new(done);
-        let base = arborium::Highlighter::new();
+        let base = highlighter();
         for _ in 0..threads {
             let (queue, in_flight, done) = (queue.clone(), in_flight.clone(), done.clone());
             let mut highlighter = base.fork();
@@ -342,7 +364,7 @@ mod tests {
 
     #[test]
     fn highlights_rust_into_per_line_runs() {
-        let mut hl = arborium::Highlighter::new();
+        let mut hl = highlighter();
         let text = Text::new(Arc::from("fn main() {\n    // hi\n}\n"));
         let lines = highlight(&mut hl, "rust", &text).expect("rust grammar");
         assert!(lines.line(3).is_empty(), "past the last line");
@@ -387,8 +409,13 @@ mod tests {
             ("pkg/BUILD", "starlark", "# hi\ncc_library(name = \"a\")\n"),
             ("BUILD.bazel", "starlark", "# hi\n"),
             ("policy.rego", "rego", "package a\n# hi\n"),
+            (
+                "schema.cue",
+                "cue",
+                "package schema\n\n// hi\n#Config: {\n\tport: int | *8080\n}\n",
+            ),
         ];
-        let mut hl = arborium::Highlighter::new();
+        let mut hl = highlighter();
         for (path, want, src) in samples {
             assert_eq!(language(path), Some(want), "{path}");
             let text = Text::new(Arc::from(src));

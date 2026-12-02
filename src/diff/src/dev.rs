@@ -159,7 +159,7 @@ pub fn frame(options: &Frame) -> Result<String> {
         }
         app.mode = app::Mode::Switcher(sw);
     }
-    let mut hl = arborium::Highlighter::new();
+    let mut hl = highlight::highlighter();
     highlight_visible(&mut app, &mut hl, rows);
     terminal.draw(|f| ui::draw(f, &mut app))?;
     if let Some(png) = &options.png {
@@ -227,7 +227,7 @@ pub fn bench(options: &Bench) -> Result<String> {
     } else {
         options.worktrees.clone()
     };
-    let mut hl = arborium::Highlighter::new();
+    let mut hl = highlight::highlighter();
     for wt in &targets {
         let Some(index) = repo.index_of(wt) else {
             bail!("{} is not a worktree of this repository", wt.display());
