@@ -4,8 +4,8 @@ use std::pin::Pin;
 use std::time::Instant;
 
 use ratatui::Frame;
-use ratatui::crossterm::event::Event;
 use ratatui::layout::Rect;
+use ratatui::termina::Event;
 use tokio::sync::oneshot;
 
 use crate::background::Background;

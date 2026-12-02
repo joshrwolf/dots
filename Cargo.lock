@@ -1101,6 +1101,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dots-process",
+ "dots-tui",
  "nix",
  "nucleo",
  "ratatui",

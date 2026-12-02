@@ -9,9 +9,10 @@ use dots_pick::{
     Act, Actions, Cell, Column, Entry, Group, Model, Palette, Pane, PaneLayout, Picker, Response,
     Task,
 };
-use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::termina::Event;
+use ratatui::termina::event::{KeyCode, KeyEventKind};
 use ratatui::widgets::Paragraph;
 
 #[derive(Debug)]
@@ -41,7 +42,7 @@ impl Pane<Item> for Composer {
     fn event(&mut self, event: &Event) -> Response {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => match key.code {
-                KeyCode::Esc => return Response::Close,
+                KeyCode::Escape => return Response::Close,
                 KeyCode::Enter if !self.editing => self.editing = true,
                 KeyCode::Enter => self.queued.push(Task::action("saving", async {
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;

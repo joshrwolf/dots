@@ -190,7 +190,7 @@ fn view(
     current: usize,
 ) -> Result<()> {
     let (tx, rx) = mpsc::channel();
-    input::spawn(tx.clone(), Msg::Input)?;
+    let _input = input::spawn(tx.clone(), Msg::Input)?;
     // Input that arrives while the replies are awaited is handled after.
     let colours = if options.theme.is_some() {
         String::new()

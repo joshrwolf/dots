@@ -3,7 +3,7 @@
 //! Separating this from the event loop is what makes "the bindings are fzf's,
 //! exactly" a claim with a test behind it rather than an assertion.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::termina::event::{KeyCode, KeyEvent, KeyEventKind, Modifiers};
 
 /// One edit or movement, independent of which key produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +35,8 @@ pub fn command(key: KeyEvent, page: usize) -> Option<Command> {
     if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
         return None;
     }
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let ctrl = key.modifiers.contains(Modifiers::CONTROL);
+    let alt = key.modifiers.contains(Modifiers::ALT);
 
     let command = match key.code {
         KeyCode::Char(ch) if ctrl => match ch {
@@ -65,7 +65,7 @@ pub fn command(key: KeyEvent, page: usize) -> Option<Command> {
         KeyCode::Tab => Command::NextScope,
         KeyCode::BackTab => Command::PreviousScope,
         KeyCode::Enter => Command::Accept,
-        KeyCode::Esc => Command::Abort,
+        KeyCode::Escape => Command::Abort,
         _ => return None,
     };
     Some(command)
@@ -75,16 +75,16 @@ pub fn command(key: KeyEvent, page: usize) -> Option<Command> {
 mod tests {
     use super::*;
 
-    fn press(code: KeyCode, modifiers: KeyModifiers) -> Option<Command> {
+    fn press(code: KeyCode, modifiers: Modifiers) -> Option<Command> {
         command(KeyEvent::new(code, modifiers), 10)
     }
 
     fn plain(code: KeyCode) -> Option<Command> {
-        press(code, KeyModifiers::NONE)
+        press(code, Modifiers::NONE)
     }
 
     fn ctrl(ch: char) -> Option<Command> {
-        press(KeyCode::Char(ch), KeyModifiers::CONTROL)
+        press(KeyCode::Char(ch), Modifiers::CONTROL)
     }
 
     #[test]
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn every_abort_key_aborts() {
-        assert_eq!(plain(KeyCode::Esc), Some(Command::Abort));
+        assert_eq!(plain(KeyCode::Escape), Some(Command::Abort));
         for ch in ['c', 'g', 'q'] {
             assert_eq!(ctrl(ch), Some(Command::Abort));
         }
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn a_shifted_letter_is_typed_and_a_control_letter_is_not() {
         assert_eq!(
-            press(KeyCode::Char('A'), KeyModifiers::SHIFT),
+            press(KeyCode::Char('A'), Modifiers::SHIFT),
             Some(Command::Insert('A'))
         );
         assert_eq!(plain(KeyCode::Char('q')), Some(Command::Insert('q')));
@@ -132,12 +132,12 @@ mod tests {
     /// them as text would type a letter the user did not ask for.
     #[test]
     fn alt_chords_are_declined() {
-        assert_eq!(press(KeyCode::Char('f'), KeyModifiers::ALT), None);
+        assert_eq!(press(KeyCode::Char('f'), Modifiers::ALT), None);
     }
 
     #[test]
     fn a_release_is_not_a_press() {
-        let mut key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let mut key = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
         key.kind = KeyEventKind::Release;
         assert_eq!(command(key, 10), None);
         key.kind = KeyEventKind::Repeat;
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn an_unmapped_key_is_declined_rather_than_swallowed() {
-        assert_eq!(plain(KeyCode::F(5)), None);
+        assert_eq!(plain(KeyCode::Function(5)), None);
         assert_eq!(plain(KeyCode::Tab), Some(Command::NextScope));
         assert_eq!(plain(KeyCode::BackTab), Some(Command::PreviousScope));
         assert_eq!(ctrl('z'), None);

@@ -47,7 +47,7 @@ way. It never calls the Rex API itself.
 - All asynchronous work (the live feed, previews, and actions) runs on the one
   `Background` runtime, with asynchronous I/O and commands started through
   `dots-process`, so dropping a job kills its command's process group. A job
-  that panics ends the picker: Ratatui's hook restores the terminal, and the
+  that panics ends the picker: `dots-tui`'s terminal hook restores the terminal, and the
   loop resumes the panic after cleanup. Do not add another terminal guard or
   catch panics; `tests/acceptance.rs` checks this on a pseudo-terminal with
   a `testing` fixture. Restore the terminal before shutting the runtime

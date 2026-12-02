@@ -167,7 +167,28 @@ fn could_be_reply(sequence: &[u8]) -> bool {
 
 /// Reads the terminal on a thread, sending what it says until the receiver
 /// is gone.
-pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<()> {
+/// Handle for the background terminal input thread. Dropping it signals the
+/// thread to stop and waits for it to exit so the terminal fd is not shared
+/// across sequential terminal runs in the same process.
+#[derive(Debug)]
+pub struct Reader {
+    stop: Option<UnixStream>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // Closing our half of the stop pipe wakes `poll` with HUP/IN.
+        drop(self.stop.take());
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Reads bytes from the controlling terminal and sends parsed [`Input`]
+/// messages until the returned [`Reader`] or the receiver is dropped.
+pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<Reader> {
     let tty: OwnedFd = if std::io::stdin().is_terminal() {
         rustix::io::dup(rustix::stdio::stdin())?
     } else {
@@ -177,8 +198,10 @@ pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<(
     };
     let (resized, resized_tx) = UnixStream::pair()?;
     resized.set_nonblocking(true)?;
-    signal_hook::low_level::pipe::register(signal_hook::consts::SIGWINCH, resized_tx)?;
-    std::thread::spawn(move || {
+    let (stop_rx, stop_tx) = UnixStream::pair()?;
+    stop_rx.set_nonblocking(true)?;
+    let sig_id = signal_hook::low_level::pipe::register(signal_hook::consts::SIGWINCH, resized_tx)?;
+    let thread = std::thread::spawn(move || {
         let mut splitter = Splitter::default();
         let mut out = Vec::new();
         let mut buf = [0u8; 4096];
@@ -186,6 +209,7 @@ pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<(
             let mut fds = [
                 PollFd::new(&tty, PollFlags::IN),
                 PollFd::new(&resized, PollFlags::IN),
+                PollFd::new(&stop_rx, PollFlags::IN),
             ];
             let wait = splitter
                 .waiting()
@@ -194,6 +218,9 @@ pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<(
             match rustix::event::poll(&mut fds, wait.as_ref()) {
                 Ok(0) => splitter.idle(&mut out),
                 Ok(_) => {
+                    if !fds[2].revents().is_empty() {
+                        break;
+                    }
                     let (tty_ready, resized_ready) =
                         (!fds[0].revents().is_empty(), !fds[1].revents().is_empty());
                     if resized_ready {
@@ -204,22 +231,27 @@ pub fn spawn<M: Send + 'static>(tx: Sender<M>, wrap: fn(Input) -> M) -> Result<(
                     }
                     if tty_ready {
                         match rustix::io::read(&tty, &mut buf) {
-                            Ok(0) | Err(_) => return,
+                            Ok(0) | Err(_) => break,
                             Ok(n) => splitter.feed(&buf[..n], &mut out),
                         }
                     }
                 }
                 Err(rustix::io::Errno::INTR) => {}
-                Err(_) => return,
+                Err(_) => break,
             }
             for input in out.drain(..) {
                 if tx.send(wrap(input)).is_err() {
+                    signal_hook::low_level::unregister(sig_id);
                     return;
                 }
             }
         }
+        signal_hook::low_level::unregister(sig_id);
     });
-    Ok(())
+    Ok(Reader {
+        stop: Some(stop_tx),
+        thread: Some(thread),
+    })
 }
 
 #[cfg(test)]

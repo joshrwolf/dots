@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::termina::event::{KeyCode, KeyEvent, KeyEventKind, Modifiers};
 
 use crate::{Entry, Error, Model, keys};
 
@@ -105,7 +105,7 @@ impl<A> Shortcut<A> {
     pub(super) fn matches(&self, key: KeyEvent) -> bool {
         key.kind != KeyEventKind::Release
             && key.code == KeyCode::Char(self.key)
-            && key.modifiers == KeyModifiers::CONTROL
+            && key.modifiers == Modifiers::CONTROL
     }
 
     /// What the action receives for the model's state, or `None` when the
@@ -140,7 +140,7 @@ pub(super) fn validate<A>(shortcuts: &[Shortcut<A>]) -> Result<(), Error> {
     let mut seen = std::collections::HashSet::new();
     let shown = |text: &str| !text.trim().is_empty() && !text.chars().any(char::is_control);
     for shortcut in shortcuts {
-        let key = KeyEvent::new(KeyCode::Char(shortcut.key), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char(shortcut.key), Modifiers::CONTROL);
         if !shortcut.key.is_ascii_lowercase()
             || keys::command(key, 1).is_some()
             || !seen.insert(shortcut.key)
@@ -186,11 +186,11 @@ mod tests {
     #[test]
     fn control_shortcut_leaves_plain_typing_and_key_releases_alone() {
         let shortcut = Shortcut::control('r', "review URL", 42);
-        let mut key = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+        let mut key = KeyEvent::new(KeyCode::Char('r'), Modifiers::CONTROL);
         assert!(shortcut.matches(key));
         key.kind = KeyEventKind::Release;
         assert!(!shortcut.matches(key));
-        assert!(!shortcut.matches(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)));
+        assert!(!shortcut.matches(KeyEvent::new(KeyCode::Char('r'), Modifiers::NONE)));
         assert_eq!(
             (shortcut.key_label().as_str(), shortcut.label()),
             ("ctrl+r", "review URL")

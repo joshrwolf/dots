@@ -6,15 +6,19 @@
 //! runs on one [`Background`] runtime.
 
 use std::io;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use dots_tui::input::{self, Input};
+use dots_tui::terminal::{self, Tui};
 use ratatui::Frame;
-use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEvent,
-};
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::termina::Event;
+use ratatui::termina::event::{
+    KeyCode, KeyEvent, KeyEventKind, Modifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use tokio::sync::oneshot;
@@ -234,26 +238,20 @@ fn session<T: Entry + Send + 'static, A, P: Pane<T>>(
     actions: Option<&Actions<T, A>>,
     pane: Option<&mut P>,
 ) -> Result<Exit, Error> {
-    let mut terminal = match ratatui::try_init() {
-        Ok(terminal) => terminal,
+    let mut terminal = terminal::start().map_err(io::Error::other)?;
+    let (tx, rx) = mpsc::channel();
+    let reader = match input::spawn(tx, std::convert::identity) {
+        Ok(reader) => reader,
         Err(error) => {
-            let _ = ratatui::try_restore();
-            return Err(error.into());
+            let _ = terminal::stop(&mut terminal);
+            return Err(io::Error::other(error).into());
         }
     };
-    let paste = match BracketedPaste::enable() {
-        Ok(paste) => paste,
-        Err(error) => {
-            let _ = ratatui::try_restore();
-            return Err(error.into());
-        }
-    };
-    let outcome = drive(&mut terminal, background, view, actions, pane);
-    let paste_restored = paste.disable();
-    let restored = ratatui::try_restore();
+    let outcome = drive(&mut terminal, &rx, background, view, actions, pane);
+    drop(reader);
+    let restored = terminal::stop(&mut terminal);
     let outcome = outcome?;
-    paste_restored?;
-    restored?;
+    restored.map_err(io::Error::other)?;
     Ok(outcome)
 }
 
@@ -262,7 +260,8 @@ fn session<T: Entry + Send + 'static, A, P: Pane<T>>(
     reason = "One loop owns page navigation, input and background resource lifetimes."
 )]
 fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
-    terminal: &mut ratatui::DefaultTerminal,
+    terminal: &mut Tui,
+    rx: &Receiver<Input>,
     background: &mut Background,
     current: &mut Page<T>,
     actions: Option<&Actions<T, A>>,
@@ -282,7 +281,7 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
         if let Some(pane) = pane.as_deref_mut() {
             for (message, action) in tasks.update() {
                 if action {
-                    discard_input()?;
+                    discard_input(rx);
                 }
                 match pane.update(message, &mut current.model) {
                     Response::Close => return Ok(Exit::Done),
@@ -300,11 +299,11 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
         match status.settle() {
             Settled::Unchanged => {}
             Settled::Done => {
-                discard_input()?;
+                discard_input(rx);
                 return Ok(Exit::Done);
             }
             Settled::Failed => {
-                discard_input()?;
+                discard_input(rx);
                 dirty = true;
             }
             Settled::Navigate => navigation = status.navigation.take(),
@@ -318,7 +317,7 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
                 }
                 Ok(false) => {}
                 Err(error) => {
-                    discard_input()?;
+                    discard_input(rx);
                     status.alert = Some(error.to_string());
                 }
             }
@@ -374,11 +373,20 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
             std::thread::sleep(Duration::from_millis(25));
             continue;
         }
-        if !event::poll(Duration::from_millis(25))? {
-            continue;
-        }
+        let received = match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(input) => input,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return Ok(Exit::List(Outcome::Abort)),
+        };
+        let input = match received {
+            Input::Event(event) => event,
+            Input::Resized => {
+                dirty = true;
+                continue;
+            }
+            Input::Replies(_) => continue,
+        };
         dirty = true;
-        let input = event::read()?;
         if let Some(pane) = pane.as_deref_mut() {
             match pane.event(&input) {
                 Response::Close => return Ok(Exit::Done),
@@ -391,8 +399,8 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
                 if scroll_preview(key, previewer.as_mut(), current.live.preview_layout.anchor) {
                     continue;
                 }
-                if key.kind != ratatui::crossterm::event::KeyEventKind::Release
-                    && key.code == ratatui::crossterm::event::KeyCode::Esc
+                if key.kind != KeyEventKind::Release
+                    && key.code == KeyCode::Escape
                     && status.running.is_none()
                     && !parents.is_empty()
                 {
@@ -423,23 +431,16 @@ fn drive<T: Entry + Send + 'static, A, P: Pane<T>>(
     }
 }
 
-fn discard_input() -> io::Result<()> {
+fn discard_input(rx: &Receiver<Input>) {
     for _ in 0..4096 {
-        if !event::poll(Duration::ZERO)? {
+        if rx.try_recv().is_err() {
             break;
         }
-        event::read()?;
     }
-    Ok(())
 }
 
-fn scroll_preview(
-    key: ratatui::crossterm::event::KeyEvent,
-    preview: Option<&mut Previewer>,
-    anchor: PreviewAnchor,
-) -> bool {
-    use ratatui::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
-    if key.modifiers != KeyModifiers::SHIFT || key.kind == KeyEventKind::Release {
+fn scroll_preview(key: KeyEvent, preview: Option<&mut Previewer>, anchor: PreviewAnchor) -> bool {
+    if key.modifiers != Modifiers::SHIFT || key.kind == KeyEventKind::Release {
         return false;
     }
     let Some(preview) = preview else {
@@ -457,7 +458,7 @@ fn scroll_preview(
 }
 
 fn pointer<T: Entry>(
-    mouse: ratatui::crossterm::event::MouseEvent,
+    mouse: MouseEvent,
     area: Rect,
     current: &mut Page<T>,
     previewer: Option<&mut Previewer>,
@@ -465,7 +466,6 @@ fn pointer<T: Entry>(
     alert: Option<&str>,
     interactive: Option<PaneLayout>,
 ) {
-    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
     let body = regions(area, has_shortcuts, alert).body;
     let split = previewer
         .as_deref()
@@ -632,46 +632,6 @@ impl<T: Entry + Send + 'static> Status<T> {
             // Work that ends without an outcome panicked, which
             // `Background::failed` reports.
             Err(_) => Settled::Unchanged,
-        }
-    }
-}
-
-/// Restores bracketed paste even when drawing or reading fails. Keeping this
-/// separate from ratatui's terminal guard matters because ratatui does not
-/// enable or disable this crossterm mode itself.
-struct BracketedPaste {
-    enabled: bool,
-}
-
-impl BracketedPaste {
-    fn enable() -> io::Result<Self> {
-        ratatui::crossterm::execute!(
-            io::stdout(),
-            EnableBracketedPaste,
-            ratatui::crossterm::event::EnableMouseCapture
-        )?;
-        Ok(Self { enabled: true })
-    }
-
-    fn disable(mut self) -> io::Result<()> {
-        ratatui::crossterm::execute!(
-            io::stdout(),
-            DisableBracketedPaste,
-            ratatui::crossterm::event::DisableMouseCapture
-        )?;
-        self.enabled = false;
-        Ok(())
-    }
-}
-
-impl Drop for BracketedPaste {
-    fn drop(&mut self) {
-        if self.enabled {
-            let _ = ratatui::crossterm::execute!(
-                io::stdout(),
-                DisableBracketedPaste,
-                ratatui::crossterm::event::DisableMouseCapture
-            );
         }
     }
 }
@@ -1178,8 +1138,8 @@ mod tests {
 
     use ratatui::Terminal;
     use ratatui::backend::{Backend as _, TestBackend};
-    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
     use ratatui::style::Color;
+    use ratatui::termina::event::{KeyCode, Modifiers};
 
     use super::*;
     use crate::{Cell, Column, Group, Picker};
@@ -1317,12 +1277,12 @@ mod tests {
         (actions, runs)
     }
 
-    fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+    fn press(code: KeyCode, modifiers: Modifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
     }
 
     fn ctrl(ch: char) -> KeyEvent {
-        press(KeyCode::Char(ch), KeyModifiers::CONTROL)
+        press(KeyCode::Char(ch), Modifiers::CONTROL)
     }
 
     /// Waits for the running action's outcome.
@@ -1345,7 +1305,7 @@ mod tests {
         let mut background = Background::start().unwrap();
         let mut model = model();
         let mut status = Status::default();
-        let enter = press(KeyCode::Enter, KeyModifiers::NONE);
+        let enter = press(KeyCode::Enter, Modifiers::NONE);
         assert!(
             status
                 .key(enter, 1, &mut model, Some(&actions), &mut background)
@@ -1356,7 +1316,7 @@ mod tests {
             status.running.as_ref().map(|r| r.label.as_str()),
             Some("open")
         );
-        let typed = press(KeyCode::Char('x'), KeyModifiers::NONE);
+        let typed = press(KeyCode::Char('x'), Modifiers::NONE);
         for key in [typed, enter, ctrl('c')] {
             let exit = status.key(key, 1, &mut model, Some(&actions), &mut background);
             assert!(exit.is_none(), "keys wait for the action");
@@ -1392,15 +1352,15 @@ mod tests {
         assert!(model.selected_entry().is_some(), "the selection stays");
 
         // Moving keeps the message; editing the query clears it.
-        let down = press(KeyCode::Down, KeyModifiers::NONE);
+        let down = press(KeyCode::Down, Modifiers::NONE);
         status.key(down, 1, &mut model, Some(&actions), &mut background);
         assert!(status.alert.is_some());
-        let typed = press(KeyCode::Char('x'), KeyModifiers::NONE);
+        let typed = press(KeyCode::Char('x'), Modifiers::NONE);
         status.key(typed, 1, &mut model, Some(&actions), &mut background);
         assert_eq!((status.alert.as_deref(), model.query()), (None, "somex"));
 
         // Esc closes the picker as usual.
-        let esc = press(KeyCode::Esc, KeyModifiers::NONE);
+        let esc = press(KeyCode::Escape, Modifiers::NONE);
         assert!(matches!(
             status.key(esc, 1, &mut model, Some(&actions), &mut background),
             Some(Exit::List(Outcome::Abort))
