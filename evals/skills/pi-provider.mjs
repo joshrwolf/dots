@@ -2,6 +2,17 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PROVIDER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(PROVIDER_DIR, "../..");
+
+function resolveSkillPath(p) {
+  if (path.isAbsolute(p)) return p;
+  const fromRepo = path.resolve(REPO_ROOT, p);
+  if (fs.existsSync(fromRepo)) return fromRepo;
+  return path.resolve(PROVIDER_DIR, p);
+}
 
 function runAsync(cmd, args, opts) {
   return new Promise((resolve) => {
@@ -89,9 +100,9 @@ export default class PiProvider {
       thinking,
     ];
     if (noTools) args.push("--no-tools");
-    for (const s of skills) args.push("--skill", s);
+    for (const s of skills) args.push("--skill", resolveSkillPath(s));
     for (const s of preloadSkills) {
-      const content = fs.readFileSync(s, "utf8");
+      const content = fs.readFileSync(resolveSkillPath(s), "utf8");
       args.push("--append-system-prompt", content);
     }
     args.push("--", prompt);
