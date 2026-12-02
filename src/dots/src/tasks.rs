@@ -460,6 +460,19 @@ fn mutate(
             parent,
             force,
         } => {
+            let has_fields =
+                title.is_some() || body.is_some() || branch.is_some() || parent.is_some();
+            let updated = if has_fields || result.is_none() {
+                let update = Update {
+                    title,
+                    body,
+                    branch,
+                    parent: parent.map(|value| (!value.is_empty()).then_some(value)),
+                };
+                Some(store.update(project, &id, &update, actor, force)?)
+            } else {
+                None
+            };
             if let Some(result) = result {
                 return write_result(
                     store,
@@ -474,13 +487,7 @@ fn mutate(
                     },
                 );
             }
-            let update = Update {
-                title,
-                body,
-                branch,
-                parent: parent.map(|value| (!value.is_empty()).then_some(value)),
-            };
-            store.update(project, &id, &update, actor, force)?
+            updated.expect("field update runs when result is absent")
         }
         TaskMutation::Review {
             id,

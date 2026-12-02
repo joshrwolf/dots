@@ -232,4 +232,46 @@ mod tests {
         assert_eq!(applied["task"]["status"], "done");
         assert_eq!(applied["event"]["predecessor"], first["event"]["seq"]);
     }
+
+    #[test]
+    fn task_update_combines_fields_and_result() {
+        let fixture = Fixture::new();
+        let created = fixture.ok("task", &["add", "Combined update"]);
+        let id = created["task"]["id"].as_str().unwrap();
+        let updated = fixture.ok(
+            "task",
+            &[
+                "update",
+                id,
+                "--branch",
+                "fix-branch",
+                "--body",
+                "updated body",
+                "--result",
+                "recorded progress",
+            ],
+        );
+        assert_eq!(updated["task"]["branch"], "fix-branch");
+        assert_eq!(updated["task"]["body"], "updated body");
+        assert_eq!(updated["task"]["result"], "recorded progress");
+        let shown = fixture.ok("task", &["show", id]);
+        assert_eq!(shown["task"]["branch"], "fix-branch");
+        assert_eq!(shown["task"]["body"], "updated body");
+        assert_eq!(shown["task"]["result"], "recorded progress");
+    }
+
+    #[test]
+    fn gh_alias_dispatches_github_command() {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_dots"))
+            .args(["gh", "--help"])
+            .output()
+            .expect("run dots gh --help");
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("watch"));
+    }
 }

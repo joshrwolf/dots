@@ -35,6 +35,7 @@ pub(crate) enum Command {
         command: ProjectCommand,
     },
     /// Inspect GitHub CI evidence and PR review threads, and keep a PR watch list
+    #[command(alias = "gh")]
     Github {
         /// Explicit repository for numeric IDs or refs; URLs must agree with it
         #[arg(long, global = true, value_name = "[HOST/]OWNER/REPO")]
@@ -619,9 +620,9 @@ pub(crate) enum TaskMutation {
         #[arg(long)]
         all: bool,
     },
-    /// Edit a task's fields, or replace its current result
+    /// Edit a task's fields, replace its current result, or both
     #[command(
-        long_about = "Edit the title, body, branch, or parent, or replace the current result with --result; earlier results stay in history. A task claimed by another session needs --force."
+        long_about = "Edit the title, body, branch, or parent, replace the current result with --result, or both; earlier results stay in history. A task claimed by another session needs --force."
     )]
     Update {
         id: String,
@@ -632,7 +633,7 @@ pub(crate) enum TaskMutation {
         #[arg(long)]
         body: Option<String>,
         /// Current result in Markdown: what changed, where it is, checks run, and what remains
-        #[arg(long, conflicts_with_all = ["title", "body", "branch", "parent"])]
+        #[arg(long)]
         result: Option<String>,
         /// Published output revision the result cites; repeatable
         #[arg(long, num_args = 2, value_names = ["SLUG", "DIGEST"], requires = "result")]

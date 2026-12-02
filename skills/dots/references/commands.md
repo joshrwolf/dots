@@ -1141,7 +1141,7 @@ Commands:
   add           Create an open task; --parent groups it under a larger task or goal
   claim         Claim a task, or the next ready one, for this session
   release       Release this session's claim on a task, or every claim it holds with --all
-  update        Edit a task's fields, or replace its current result
+  update        Edit a task's fields, replace its current result, or both
   review        Record a result and move the task to review; clears the claim
   done          Close a task whose acceptance criteria are met
   hold          Pause a task with a reason and clear its claim; its descendants stay claimable
@@ -1986,7 +1986,7 @@ Options:
 ## dots task update
 
 ```text
-Edit the title, body, branch, or parent, or replace the current result with --result; earlier results stay in history. A task claimed by another session needs --force.
+Edit the title, body, branch, or parent, replace the current result with --result, or both; earlier results stay in history. A task claimed by another session needs --force.
 
 Usage: dots task update [OPTIONS] <ID>
 
