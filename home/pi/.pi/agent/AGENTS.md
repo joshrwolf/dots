@@ -88,10 +88,11 @@ any optional skill is loaded.
   existing projects, check actual support requirements and align module versions,
   CI, and tooling when raising the target. Preserve explicit compatibility and
   behavioral contracts.
-- Use `golang` for technical details when needed, and specialist skills for their
-  topics. Use `golang-modernize` for version-sensitive choices, modernization
-  audits and target upgrades. Do not load guides for spelling, formatting or
-  comment-only edits.
+- Standing Go rules above cover routine Go code, tests, and concurrency; do not
+  preload `golang`, `golang-testing`, or `golang-concurrency` onto workers by
+  default. Load or pass a `golang-*` specialist skill only when the task needs
+  niche domain detail (such as `pprof`/`benchstat`, `gopls` refactoring, `gRPC`,
+  or version-specific modernization).
 
 ## Delegated work
 

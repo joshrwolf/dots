@@ -1,6 +1,6 @@
 ---
 name: dots-diff
-description: Show the user a worktree's changes in the dots-diff viewer beside your Rex pane. Use when a worker finishes or you integrate work and want the user to review a worktree or the integrated branch, or when the user asks to see a diff.
+description: "Show a worktree's changes in the dots-diff viewer beside your Rex pane. Use when a worker finishes, you integrate work for review, or the user asks to see a diff in Rex; do not use outside Rex or for raw `git diff` output."
 ---
 
 # dots-diff
@@ -23,36 +23,24 @@ rex do diff_toggle show=true path=/abs/worktree file=src/changed.rs
 ```
 
 `path` is the worktree to show; `file`, a path within it or an absolute path,
-scrolls to that file. Then tell the user in chat what to look at; the viewer
+scrolls to that file. Verify the viewer opened on the expected worktree with
+`dots-diff ctl list`, then tell the user in chat what to look at; the viewer
 does not explain itself. Use `show=true` always: without it the action
 toggles, and closes a viewer the user has open.
 
 The viewer runs on the host of the pane, with that host's `dots-diff`,
 worktrees and agents; a pane on another Rex host opens the viewer there.
 
-## What the user sees without you
+## Worker attribution and switcher
 
-The viewer reads Pi's worker registry and the interactive sessions' inbox
-registrations itself. Its worktree switcher lists worktrees whose worker asks a
-question first, marked `?`, then those waiting for review, naming the worker (label and model) or session working in each and the
-worker's status; the status line names the shown worktree's. The user steps
-through both with `.` and `,`; opening a worktree counts as
-looking at it until its changes change again. When a worker finishes or asks
-a question while the viewer is open, the status line names it and the switcher
-marks its worktree, without changing what the viewer shows. A clear, specific
-worker label therefore helps the user more than opening the viewer for each
-worker.
+The viewer automatically lists active worktrees, worker labels, and status
+markers (`?` for pending questions). A clear, specific worker label helps the
+user more than opening the viewer for each worker.
 
-A review of a worker's worktree comes to the interactive session that owns
-the worker and names it; send it on with `message` when the worker should
-address it.
-
-Experimental: where several agents wrote in one worktree, file headers name
-each file's authors from the agents' Pi session files, and `a` shows one
-agent's files at a time. Only edit and write calls and plain shell writes
-(redirects, `tee`, `touch`, `rm`, `mv`, `cp`, `sed -i`) count; files written
-any other way, such as by a script, show as unknown. To be attributed, change
-files with the edit and write tools.
+To keep per-agent file attribution working, edit files with the `edit` and
+`write` tools (or plain shell writes) rather than opaque generator scripts.
+Reviews sent from a worker's worktree arrive in the owning interactive session;
+forward them to the worker with `message` when it should address them.
 
 ## Steer a running viewer
 
@@ -89,9 +77,14 @@ an excerpt and optional suggested code. Address each, then reply with which
 you changed and which you did not, and why. The viewer then shows the user
 only what changed since that send.
 
-## Constraints
+## Constraints and error recovery
 
 - The viewer never stages, commits or starts Git daemons; it writes only its
   review state under the repository's Git directory.
-- Outside Rex, or with no `dots-diff` on the command path, say so instead of
-  opening something else.
+
+| Failure | Action |
+|---|---|
+| `REX_BLOCK` unset or `dots-diff` missing on `PATH` | Stop and tell the user; do not open a substitute viewer. |
+| `dots-diff ctl list` shows no viewer after `rex do diff_toggle` | Check `rex whoami --json` and retry once with an absolute worktree path; stop and report if `rex do` errors. |
+| `dots-diff ctl` reports ambiguous viewers | Read `dots-diff ctl list` and pass `--block <ID>` explicitly. |
+| Path is not a Git worktree or file does not exist | Verify with `git -C <path> rev-parse --show-toplevel` and retry with the exact path. |

@@ -1,6 +1,6 @@
 ---
 name: idiomatic-rust
-description: "Write, review, and refactor Rust using Google's official Rust Style Guide as the canonical baseline. Use for Rust code, API design, module organization, error handling, and Rust lint or style policy."
+description: "Rust style, crate-boundary, and error-handling baseline from Google's Rust Style Guide. Use when designing Rust APIs, panic-vs-Result contracts, or Cargo/clippy policy; not for TypeScript, Go, or formatting-only edits."
 ---
 
 # Idiomatic Rust
@@ -47,3 +47,10 @@ Separate mechanical style changes from changes to failure behavior or external
 contracts so each can be verified. Use the project's formatter, lint, and test
 commands. Enforce suitable rules with tooling, but do not mistake a clean lint
 run for compliance with design guidance or correctness.
+
+## Verify and stop boundaries
+
+- Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  and `cargo nextest run -p <crate>` (or the repository's documented check task).
+- Fix lint and compiler errors at the source rather than adding broad `#[allow(...)]`
+  suppressions; stop and report if checks cannot run or conflict with project policy.

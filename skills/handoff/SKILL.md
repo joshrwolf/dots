@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Hand a bounded task to an independent interactive Pi session in a worktree on a selected Rex machine, with enough context to continue without the source session.
+description: "Hand a bounded task to an independent interactive Pi session in a worktree on a selected Rex machine. Use when the user asks to hand off or continue work on another host or in a separate interactive session; do not use for managed background workers (`worker_spawn`) or same-session subtasks."
 ---
 
 # Handoff
@@ -76,3 +76,18 @@ If creation times out or receipt is unclear, inspect existing IDs and processes
 before retrying. Distinguish created, ready, transferred and blocked. Preserve
 failure output and unrelated sessions; clean up only resources created for an
 abandoned handoff, never a receiver that has taken ownership.
+
+## Verify and recover
+
+Verify each boundary before moving on:
+- Machine reachability: `rex hosts` and `rex -S <host> sessions`
+- Worktree path on destination: `wt switch --create BRANCH --base REF --no-cd --format json` (pass the returned path, never a guessed `~/.wt/...` path)
+- Receiver readiness: inspect the receiving block output to confirm its host, `cwd`, and `git rev-parse HEAD` match before transferring ownership.
+
+| Failure | Action |
+|---|---|
+| Destination host unreachable | Stop and report the `rex -S <host>` error; never fall back to another machine. |
+| Receiver lands in `$HOME` (invalid `cwd`) | Confirm the worktree exists on the destination (`git worktree list`), stop the mis-homed Pi session, and relaunch with the verified path. |
+| Worktrunk hook approval or `--clobber` required | Stop and ask the user; never pass `--yes` or `--clobber`. |
+| Destination auth or missing commits | Stop and ask for an explicit fetch/push/auth decision; never copy credentials or dirty trees implicitly. |
+| Launch timeout or unclear receipt | Inspect `rex -S <host> sessions` and destination processes before retrying; clean up only abandoned resources. |

@@ -86,9 +86,23 @@ For multiline `gh` descriptions, write exact Markdown to a temporary file and
 pass `--body-file`. Verify the published target, base, source branch, head and
 description.
 
-Enroll created or updated PRs through the dots watch workflow. If enrollment
-fails, report that separately from publication and retry only enrollment, never
-PR creation. Watch enrollment does not authorize monitoring.
+Enroll created or updated PRs with `dots github watch add <url> --json` (and
+inspect PR review threads with `dots github reviews`, not `gh pr view --json reviewThreads`).
+Verify the published PR target, base, head, and body with
+`gh pr view <url> --json baseRefName,headRefOid,headRepositoryOwner,isDraft,title`.
+If watch enrollment fails, report that separately from publication and retry
+only enrollment, never PR creation. Watch enrollment does not authorize
+monitoring.
+
+## Error recovery
+
+| Failure | Action |
+|---|---|
+| Commit or signing times out | Check `ps` and `git status` for a late completion; if an in-progress rebase exists, run `git rebase --abort`, stop publication, and wait for the user. |
+| `git push` rejected (non-fast-forward or lease mismatch) | Fetch and inspect `git ls-remote` + remote commits before rebasing or retrying `--force-with-lease`; never blind force-push. |
+| `gh pr create` / `gh pr edit` fails | Inspect `gh pr list --head <branch>` before retrying to avoid duplicate PRs; if `gh pr create` hangs on a repository, create via `gh api -X POST repos/<owner>/<repo>/pulls --input <json>`. |
+| `dots github watch add` fails | Report publication separately and retry only `dots github watch add <url> --json`; never recreate the PR. |
+| Missing auth, signing access, or ambiguous target remote | Stop and ask the user in chat; never disable signing or improvise credentials. |
 
 ## Stop or hand off
 

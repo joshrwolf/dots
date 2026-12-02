@@ -1,6 +1,6 @@
 ---
 name: idiomatic-typescript
-description: "Write, review, and refactor TypeScript using Google's TypeScript Style Guide as the baseline and Effective TypeScript for type and API design. Use for TypeScript code, module boundaries, error handling, and compiler or lint policy."
+description: "TypeScript style and type-design reference grounded in Google's TypeScript Style Guide and Effective TypeScript. Use when designing TS types, runtime boundary validation, or ESLint/tsconfig policy; not for plain JavaScript, Rust, or formatting-only edits."
 ---
 
 # Idiomatic TypeScript
@@ -43,3 +43,11 @@ Keep mechanical formatting separate from semantic changes. Use the project's
 documented checks and test failure and lifecycle behavior, not just happy paths.
 Compiler strictness, type-aware linting, and formatting are complementary;
 passing them does not establish design quality or runtime correctness.
+
+## Verify and anti-patterns
+
+- Run the project's typecheck, lint, and format checks (e.g. `tsc --noEmit`,
+  `pnpm run lint`, `pnpm run format:check`) and fix failures at the source; stop
+  and report if a check cannot run.
+- Do not silence type errors with `any`, `@ts-ignore`, `@ts-expect-error`
+  without a documented reason, or unvalidated `as` assertions on external input.

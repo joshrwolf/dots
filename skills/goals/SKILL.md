@@ -146,3 +146,13 @@ with the actual result, clickable evidence/PR links and material caveats. If
 blocked earlier, ask only for the smallest decision or action needed and name
 which work cannot proceed. Never claim deployment, merge, real-device behavior
 or real-model reliability from local/provider-free checks.
+
+## Error recovery
+
+| Failure | Action |
+|---|---|
+| `dots task` refuses mutation ("no coordinator" or "claimed by another") | Inspect `dots task show <GOAL_ID> --json`; run `dots task goal coordinate <GOAL_ID> --json` if unowned, or ask the user before taking over a live coordinator. |
+| `dots task` says task does not exist in this project | Verify checkout binding with `dots project resolve --json` or pass `--project <KEY>` explicitly. |
+| Worker stalls, fails, or ignores a queued steer | Inspect with `worker_status`, stop the worker (`worker_stop`) before reusing or removing its worktree, and reconcile git state before redispatching. |
+| Affected work needs user decision or access | Hold only the blocked task with `dots task hold <ID> --reason "..."`, ask in chat in plain English, and continue independent authorized tasks. |
+| Integrated check fails after merging a slice | Do not accept or mark the task `done`; fix or revert the slice and re-verify the combined head. |
