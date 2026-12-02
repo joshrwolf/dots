@@ -352,8 +352,10 @@ impl Runtime {
                 }
                 t
             }
-            Resolution::Ambiguous(found) => format!("→ {} agents here: A to choose", found.len()),
-            Resolution::None => "→ no agent: A to choose".to_owned(),
+            Resolution::Ambiguous(found) => {
+                format!("→ {} agents: click or A to choose", found.len())
+            }
+            Resolution::None => "→ assign agent".to_owned(),
             Resolution::Unavailable(e) => format!("→ workers unreadable ({e}): A to choose"),
             Resolution::PickGone => "→ the picked session ended: A to choose".to_owned(),
         };

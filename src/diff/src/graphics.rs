@@ -27,9 +27,25 @@ struct Spec {
     cell: (u16, u16),
 }
 
+/// One sidebar branch header image's content; equal specs share an image.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct BranchSpec {
+    branch: String,
+    cols: u16,
+    /// Foreground and background.
+    colors: [Rgb; 2],
+    cell: (u16, u16),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Header(Spec),
+    Branch(BranchSpec),
+}
+
 pub(crate) struct Graphics {
     fonts: Fonts,
-    images: ImageCache<Spec>,
+    images: ImageCache<Key>,
 }
 
 impl std::fmt::Debug for Graphics {
@@ -49,20 +65,49 @@ impl Graphics {
     }
 
     /// Sets the images of the headers the laid-out view shows in
-    /// `app.header_images`. Returns what to send the terminal before the
-    /// frame: images it has not seen, and deletions of old ones.
+    /// `app.header_images` and `app.branch_image`. Returns what to send the
+    /// terminal before the frame: images it has not seen, and deletions of
+    /// old ones.
     pub(crate) fn prepare(&mut self, app: &mut App) -> String {
         app.header_images.clear();
+        app.branch_image = None;
         let mut out = String::new();
         let fonts = &mut self.fonts;
         self.images.begin();
         let cell = cell_pixels();
+        let sidebar_cols = if app.areas.files.width > 1 {
+            app.areas.files.width - 1
+        } else if app.drawer && app.areas.diff.width > 0 {
+            app.areas.diff.width
+        } else {
+            0
+        };
+        if sidebar_cols > 0 {
+            let cols = sidebar_cols.min(MAX_CELLS);
+            let p = &app.palette.rgb;
+            let spec = BranchSpec {
+                branch: app.repo.worktrees[app.current].branch.clone(),
+                cols,
+                colors: [p.fg, p.header_bg],
+                cell,
+            };
+            let id = self.images.get(&Key::Branch(spec), cols, 2, &mut out, |k| {
+                let Key::Branch(spec) = k else {
+                    unreachable!("branch key")
+                };
+                render_branch(fonts, spec)
+            });
+            app.branch_image = Some(id);
+        }
         let cols = app.areas.diff.width.min(MAX_CELLS);
         for file in shown_headers(app) {
             let spec = spec_for(app, file, cols, cell);
-            let id = self
-                .images
-                .get(&spec, spec.cols, 1, &mut out, |spec| render(fonts, spec));
+            let id = self.images.get(&Key::Header(spec), cols, 2, &mut out, |k| {
+                let Key::Header(spec) = k else {
+                    unreachable!("header key")
+                };
+                render(fonts, spec)
+            });
             app.header_images.insert(file, id);
         }
         self.images.evict(&mut out);
@@ -127,65 +172,136 @@ pub(crate) fn header_picture(app: &App, cols: u16, path: &std::path::Path) -> an
     Ok(())
 }
 
-/// Draws a header: a status dot, the path in a proportional font, counts,
-/// and a check mark once the file is reviewed.
+/// Draws a two-row sidebar branch header matching the diff file headers'
+/// hairlines, background and typography.
+fn render_branch(fonts: &mut Fonts, spec: &BranchSpec) -> Pixmap {
+    let mut canvas = Canvas::for_cells(spec.cols, 2, spec.cell);
+    let [fg, header_bg] = spec.colors;
+    canvas.fill(header_bg);
+    let top_rule = mix(header_bg, fg, 0.18);
+    let bottom_rule = mix(header_bg, fg, 0.10);
+    let rule_h = (1.5 * canvas.scale).round().max(1.0);
+    let bottom_h = canvas.scale.round().max(1.0);
+    canvas.hline(0.0, 0.0, canvas.width, rule_h, top_rule);
+    canvas.hline(
+        0.0,
+        canvas.height - bottom_h,
+        canvas.width,
+        bottom_h,
+        bottom_rule,
+    );
+    let cw = canvas.cell_w;
+    let ch = canvas.cell_h;
+    let mid = f32::midpoint(rule_h, canvas.height - bottom_h);
+    let font = ch * 0.86;
+    let x0 = cw;
+    let avail = (canvas.width - cw * 2.0).max(0.0);
+    let mut label = spec.branch.clone();
+    while label.chars().count() > 2 && fonts.measure(&label, font, Weight::SEMIBOLD) > avail {
+        label.pop();
+        let trimmed = label.trim_end_matches('…').to_owned();
+        label = format!("{trimmed}…");
+        if label.chars().count() <= 2 {
+            break;
+        }
+    }
+    canvas.text(fonts, &[(&label, fg, Weight::SEMIBOLD)], x0, mid, font);
+    canvas.into_pixmap()
+}
+
+/// Draws a two-row file header: top and bottom hairlines, a chevron and
+/// status dot, the path in a prominent proportional font, a subtle author
+/// note, pill badges for non-zero counts, and a check mark once reviewed.
 #[expect(clippy::too_many_lines, reason = "one header drawn top to bottom")]
 fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
-    let mut canvas = Canvas::for_cells(spec.cols, 1, spec.cell);
+    let mut canvas = Canvas::for_cells(spec.cols, 2, spec.cell);
     let [fg, muted, green, red, amber, header_bg] = spec.colors;
     canvas.fill(header_bg);
-    // A rule along the top edge separates the file from the one above,
-    // in place of the blank line text headers get.
-    let rule = mix(header_bg, fg, 0.22);
-    let rule_h = canvas.scale.max((canvas.height * 0.06).round());
-    canvas.hline(0.0, 0.0, canvas.width, rule_h, rule);
+    // Crisp top and bottom hairlines frame the header cleanly between the
+    // spacer above and the diff content below.
+    let top_rule = mix(header_bg, fg, 0.18);
+    let bottom_rule = mix(header_bg, fg, 0.10);
+    let rule_h = (1.5 * canvas.scale).round().max(1.0);
+    let bottom_h = canvas.scale.round().max(1.0);
+    canvas.hline(0.0, 0.0, canvas.width, rule_h, top_rule);
+    canvas.hline(
+        0.0,
+        canvas.height - bottom_h,
+        canvas.width,
+        bottom_h,
+        bottom_rule,
+    );
     let status_rgb = match spec.status {
         Status::Added => green,
         Status::Deleted => red,
         Status::Modified => amber,
     };
-    // Sized to the cell: text as large as the terminal's own, centred in
-    // the space under the rule.
     let cw = canvas.cell_w;
-    let mid = f32::midpoint(canvas.height, rule_h);
-    let font = canvas.height * 0.6;
-    let dot_r = canvas.height * 0.15;
-    canvas.chevron(cw, mid, canvas.height * 0.14, spec.folded, muted);
-    let dot_x = cw * 2.0 + dot_r;
+    let ch = canvas.cell_h;
+    let mid = f32::midpoint(rule_h, canvas.height - bottom_h);
+    // Sized larger than the terminal's code cells so the file header leads
+    // the visual hierarchy.
+    let font = ch * 0.78;
+    let name_font = ch * 0.86;
+    let badge_font = ch * 0.66;
+    let dot_r = ch * 0.19;
+    canvas.chevron(cw * 1.1, mid, ch * 0.16, spec.folded, muted);
+    let dot_x = cw * 2.4 + dot_r;
     canvas.circle(dot_x, mid, dot_r, status_rgb);
-    let mut right = canvas.width - cw;
-    if spec.reviewed {
-        let size = canvas.height * 0.42;
-        right -= size;
-        canvas.check(right, mid, size, green);
-        right -= cw;
-    }
+    let mut right = canvas.width - cw * 1.2;
+    let check_size = ch * 0.48;
+    right -= check_size;
+    let check_color = if spec.reviewed {
+        green
+    } else {
+        mix(header_bg, fg, 0.22)
+    };
+    canvas.check(right, mid, check_size, check_color);
+    right -= cw * 1.1;
     if let Some((a, r)) = spec.counts {
-        let removed = format!("−{r}");
-        let added = format!("+{a}");
-        let quiet = |c| mix(c, header_bg, 0.2);
-        let rw = fonts.measure(&removed, font, Weight::NORMAL);
-        right -= rw;
-        canvas.text(
-            fonts,
-            &[(&removed, quiet(red), Weight::NORMAL)],
-            right,
-            mid,
-            font,
-        );
-        let aw = fonts.measure(&added, font, Weight::NORMAL);
-        right -= aw + cw * 0.8;
-        canvas.text(
-            fonts,
-            &[(&added, quiet(green), Weight::NORMAL)],
-            right,
-            mid,
-            font,
-        );
+        let pad_x = cw * 0.55;
+        let pad_y = ch * 0.16;
+        if r > 0 {
+            let removed = format!("−{r}");
+            let pill_w = fonts.measure(&removed, badge_font, Weight::SEMIBOLD) + pad_x * 2.0;
+            right -= pill_w;
+            canvas.pill(
+                fonts,
+                right,
+                mid,
+                &removed,
+                badge_font,
+                Weight::SEMIBOLD,
+                red,
+                mix(header_bg, red, 0.14),
+                pad_x,
+                pad_y,
+            );
+            if a > 0 {
+                right -= cw * 0.5;
+            }
+        }
+        if a > 0 {
+            let added = format!("+{a}");
+            let pill_w = fonts.measure(&added, badge_font, Weight::SEMIBOLD) + pad_x * 2.0;
+            right -= pill_w;
+            canvas.pill(
+                fonts,
+                right,
+                mid,
+                &added,
+                badge_font,
+                Weight::SEMIBOLD,
+                green,
+                mix(header_bg, green, 0.14),
+                pad_x,
+                pad_y,
+            );
+        }
     }
-    // Path: directory muted, name bold; the directory is cut first. A
+    // Path: directory muted, name semibold; the directory is cut first. A
     // rename leads with its old path, given at most a third.
-    let mut x0 = dot_x + dot_r + cw * 0.9;
+    let mut x0 = dot_x + dot_r + cw * 1.0;
     if let Some(from) = &spec.from {
         let budget = (right - cw - x0) / 3.0;
         let mut from = from.clone();
@@ -197,11 +313,6 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
         canvas.text(fonts, &[(&from, muted, Weight::NORMAL)], x0, mid, font);
         x0 += fonts.measure(&from, font, Weight::NORMAL);
     }
-    let note = spec.note.as_ref().map(|n| format!("   {n}"));
-    let note_w = note
-        .as_ref()
-        .map_or(0.0, |n| fonts.measure(n, font * 0.9, Weight::NORMAL));
-    let avail = (right - cw - x0 - note_w).max(0.0);
     let (dir, name) = spec
         .path
         .rsplit_once('/')
@@ -211,7 +322,16 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
     } else {
         format!("{dir}/")
     };
-    let name_w = fonts.measure(name, font * 1.05, Weight::SEMIBOLD);
+    let name_w = fonts.measure(name, name_font, Weight::SEMIBOLD);
+    let note_pad_x = cw * 0.5;
+    let note_pad_y = ch * 0.14;
+    let note_needed = spec.note.as_deref().map_or(0.0, |n| {
+        cw * 1.0 + fonts.measure(n, badge_font, Weight::NORMAL) + note_pad_x * 2.0
+    });
+    // Only reserve room for the author pill if the filename + pill actually fit.
+    let show_note = spec.note.is_some() && x0 + name_w + note_needed <= right - cw * 0.5;
+    let note_w = if show_note { note_needed } else { 0.0 };
+    let avail = (right - cw - x0 - note_w).max(0.0);
     while !dir.is_empty() && fonts.measure(&dir, font, Weight::NORMAL) + name_w > avail {
         let cut: String = dir.chars().skip(2).collect();
         dir = format!("…{}", cut.trim_start_matches('…'));
@@ -227,16 +347,25 @@ fn render(fonts: &mut Fonts, spec: &Spec) -> Pixmap {
         &[(name, name_color, Weight::SEMIBOLD)],
         x0 + dw,
         mid,
-        font * 1.05,
+        name_font,
     );
-    if let Some(note) = &note {
-        canvas.text(
-            fonts,
-            &[(note, muted, Weight::NORMAL)],
-            x0 + dw + name_w,
-            mid,
-            font * 0.9,
-        );
+    if show_note && let Some(note) = &spec.note {
+        let nx = x0 + dw + name_w + cw * 1.0;
+        let pill_w = fonts.measure(note, badge_font, Weight::NORMAL) + note_pad_x * 2.0;
+        if nx + pill_w <= right - cw * 0.5 {
+            canvas.pill(
+                fonts,
+                nx,
+                mid,
+                note,
+                badge_font,
+                Weight::NORMAL,
+                muted,
+                mix(header_bg, fg, 0.06),
+                note_pad_x,
+                note_pad_y,
+            );
+        }
     }
     canvas.into_pixmap()
 }

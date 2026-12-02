@@ -343,23 +343,30 @@ pub fn image_color(id: u32) -> Color {
     Color::Rgb(r, g, b)
 }
 
+/// Fills a single row `area` (height 1) with placeholder cells for row `row`
+/// of image `id` over background `bg`. Cells beyond [`MAX_CELLS`] in either
+/// axis are left blank with `bg`.
+pub fn paint_placeholder_row(buf: &mut Buffer, area: Rect, id: u32, row: u16, bg: Color) {
+    let style = Style::new().bg(bg).fg(image_color(id));
+    let blank = Style::new().bg(bg);
+    for (col, x) in (0u16..).zip(area.left()..area.right()) {
+        let cell = &mut buf[(x, area.y)];
+        cell.reset();
+        if let Some(symbol) = placeholder(row, col) {
+            cell.set_symbol(&symbol);
+            cell.set_style(style);
+        } else {
+            cell.set_symbol(" ");
+            cell.set_style(blank);
+        }
+    }
+}
+
 /// Fills `area` with placeholder cells for image `id` over background `bg`.
 /// Cells beyond [`MAX_CELLS`] in either axis are left blank with `bg`.
 pub fn paint_placeholders(buf: &mut Buffer, area: Rect, id: u32, bg: Color) {
-    let style = Style::new().bg(bg).fg(image_color(id));
-    let blank = Style::new().bg(bg);
     for (row, y) in (0u16..).zip(area.top()..area.bottom()) {
-        for (col, x) in (0u16..).zip(area.left()..area.right()) {
-            let cell = &mut buf[(x, y)];
-            cell.reset();
-            if let Some(symbol) = placeholder(row, col) {
-                cell.set_symbol(&symbol);
-                cell.set_style(style);
-            } else {
-                cell.set_symbol(" ");
-                cell.set_style(blank);
-            }
-        }
+        paint_placeholder_row(buf, Rect::new(area.x, y, area.width, 1), id, row, bg);
     }
 }
 

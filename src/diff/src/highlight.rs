@@ -77,7 +77,12 @@ impl Role {
                 "markup.raw" | "markup.raw.block" | "markup.raw.inline" | "text.literal" => {
                     Role::String
                 }
-                "markup.link.url" | "text.uri" => Role::Function,
+                "markup.link.url" | "markup.link.label" | "text.uri" | "text.reference" => {
+                    Role::Function
+                }
+                "markup.strong" | "markup.bold" | "text.strong" => Role::Type,
+                "markup.italic" | "markup.emphasis" | "text.emphasis" => Role::Attribute,
+                "markup.list" => Role::Punctuation,
                 _ => return None,
             },
             _ => return None,

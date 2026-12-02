@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 
 use crate::cards::{self, CardRef, Placed};
 use crate::diff::{self, FileDiff, HunkEmphasis, Text};
@@ -253,11 +253,11 @@ impl FileView {
 
     /// The first body line of the file's block, after the cards above, the
     /// header and the file's cards.
-    pub(crate) fn body_start(&self) -> u32 {
+    pub(crate) fn body_start(&self, header_rows: u32) -> u32 {
         if self.hidden {
             return 0;
         }
-        self.above + 1 + self.card_lines()
+        self.above + header_rows + self.card_lines()
     }
 
     /// Display lines of the cards under the header, none while folded.
@@ -453,9 +453,23 @@ impl FileView {
     }
 }
 
+/// Below this diff width, unified view shows a single line-number column
+/// (new line for context/insert, old line for delete) to leave more room
+/// for code on narrow/mobile screens.
+pub(crate) const COMPACT_GUTTER_BELOW: u16 = 60;
+
+/// Width of the unified line-number area (before the `+`/`-` sign column).
+pub(crate) fn unified_numbers_width(pane: u16, number_width: u16) -> u16 {
+    if pane < COMPACT_GUTTER_BELOW {
+        number_width + 1
+    } else {
+        number_width * 2 + 2
+    }
+}
+
 /// Code columns for a file at a pane width: (unified code width, split side code width).
 pub(crate) fn code_widths(pane: u16, number_width: u16) -> (u16, u16) {
-    let unified = pane.saturating_sub(number_width * 2 + 4);
+    let unified = pane.saturating_sub(unified_numbers_width(pane, number_width) + 2);
     let half = pane.saturating_sub(1) / 2;
     let split = half.saturating_sub(number_width + 3);
     (unified.max(4), split.max(4))
@@ -516,6 +530,8 @@ pub(crate) struct Stream {
     pub(crate) files: Vec<FileView>,
     /// Start line of each file block; one longer than `files`.
     offsets: Vec<u32>,
+    /// Display rows each file header takes (`2` for image headers, `1` for text).
+    pub(crate) header_rows: u32,
     /// What the offsets were measured for: pane width, layout, wrapping
     /// and the files laid out exactly. `None` once they are stale.
     laid_out: Option<(u16, Layout, bool, Window)>,
@@ -533,6 +549,7 @@ impl Stream {
             since: keys.since,
             target: keys.target,
             offsets: vec![0; files.len() + 1],
+            header_rows: 1,
             laid_out: None,
             files,
         }
@@ -562,12 +579,14 @@ impl Stream {
         self.laid_out = None;
     }
 
-    /// Sums the file blocks' lines into their start lines.
-    fn measure(&mut self, spacers: bool) {
+    /// Sums the file blocks' lines into their start lines, keeping a one-row
+    /// spacer after every visible file.
+    fn measure(&mut self, header_rows: u32) {
+        self.header_rows = header_rows;
         let mut at = 0;
         for (i, f) in self.files.iter().enumerate() {
             self.offsets[i] = at;
-            at += f.body_start() + f.body_lines() + u32::from(spacers && !f.hidden);
+            at += f.body_start(header_rows) + f.body_lines() + u32::from(!f.hidden);
         }
         self.offsets[self.files.len()] = at;
     }
@@ -625,6 +644,9 @@ pub(crate) struct Summary {
 pub(crate) enum Line {
     Header {
         file: usize,
+        /// Row within the header (`0` for text headers; `0` or `1` for 2-row
+        /// image headers).
+        row: u8,
     },
     /// Line `line` of a stack of cards: the review's above the first file,
     /// or a file's under its header.
@@ -650,6 +672,33 @@ pub(crate) enum Line {
 pub(crate) struct Areas {
     pub(crate) files: Rect,
     pub(crate) diff: Rect,
+}
+
+/// Clickable segments on the status bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StatusAction {
+    Switcher,
+    Comment,
+    AuthorFilter,
+    SendReview,
+    PickAgent,
+    Mode,
+    Layout,
+    Wrap,
+    Sidebar,
+    Help,
+}
+
+/// Exact screen hit targets recorded during the last draw.
+#[derive(Debug, Default)]
+pub(crate) struct Hits {
+    pub(crate) branch: Rect,
+    pub(crate) divider: Rect,
+    /// Non-empty when the slide-over file drawer is open on a narrow screen.
+    pub(crate) drawer: Rect,
+    pub(crate) status: Vec<(Rect, StatusAction)>,
+    pub(crate) overlay_outer: Option<Rect>,
+    pub(crate) overlay_rows: Vec<(Rect, usize)>,
 }
 
 #[derive(Debug)]
@@ -689,9 +738,21 @@ pub(crate) struct App {
     /// Where to put the view once the top file's new diff is laid out.
     pending_anchor: Option<(String, SourceLine)>,
     pub(crate) areas: Areas,
+    pub(crate) hits: Hits,
+    /// Last known pointer position for hover highlights.
+    pub(crate) hover: Option<Position>,
+    /// True while dragging the sidebar divider.
+    pub(crate) resizing_sidebar: bool,
+    /// True when the slide-over file drawer is open on a narrow screen.
+    pub(crate) drawer: bool,
+    /// True after pressing in a line-number gutter; opens the comment editor
+    /// on release (covering a single line or a dragged multi-line range).
+    pub(crate) pending_gutter_comment: bool,
     /// With image headers, the kitty image that shows each file's header
     /// in this frame, by file.
     pub(crate) header_images: HashMap<usize, u32>,
+    /// With image headers, the kitty image for the sidebar branch header.
+    pub(crate) branch_image: Option<u32>,
     pub(crate) message: Option<String>,
     /// The review and agents' notes.
     pub(crate) session: Session,
@@ -742,7 +803,13 @@ impl App {
             needs_diffs: false,
             pending_anchor: None,
             areas: Areas::default(),
+            hits: Hits::default(),
+            hover: None,
+            resizing_sidebar: false,
+            drawer: false,
+            pending_gutter_comment: false,
             header_images: HashMap::new(),
+            branch_image: None,
             message: None,
             session: Session::default(),
             cursor_row: 0,
@@ -753,6 +820,27 @@ impl App {
             review_cards: Vec::new(),
             pending_card: None,
         }
+    }
+
+    pub(crate) fn hovered(&self, area: Rect) -> bool {
+        self.hover.is_some_and(|p| area.contains(p))
+    }
+
+    /// Toggles the reviewed mark of file `file`.
+    pub(crate) fn toggle_reviewed_file(&mut self, file: usize) {
+        let Some(stream) = &mut self.stream else {
+            return;
+        };
+        let Some(f) = stream.files.get_mut(file) else {
+            return;
+        };
+        let Some(content) = f.content_key() else {
+            return;
+        };
+        f.reviewed = self
+            .session
+            .edit()
+            .toggle_reviewed(&f.change.path, &content);
     }
 
     pub(crate) fn worktree_path(&self) -> &PathBuf {
@@ -900,7 +988,7 @@ impl App {
     /// number when the top is on a line, else the display line in the file.
     fn source_anchor(&self, stream: &Stream) -> Option<(String, SourceLine)> {
         let f = stream.files.get(self.top.file)?;
-        let at = match self.top.line.checked_sub(f.body_start()) {
+        let at = match self.top.line.checked_sub(f.body_start(stream.header_rows)) {
             Some(body) if f.heights.rows() > 0 => {
                 let (row, sub) = f.heights.locate(body);
                 match f.rows.get(row as usize) {
@@ -1016,12 +1104,16 @@ impl App {
         for i in near {
             self.ensure_texts(i);
         }
+        let header_rows = self.header_rows();
         let Some(stream) = &mut self.stream else {
             return;
         };
         // Keep the row under the top of the view across the relayout.
         let anchor_row = stream.files.get(self.top.file).and_then(|f| {
-            let line = self.top.line.checked_sub(f.body_start())?;
+            let line = self
+                .top
+                .line
+                .checked_sub(f.body_start(stream.header_rows))?;
             (f.heights.rows() > 0).then(|| f.heights.locate(line).0)
         });
         let index = cards::index(&self.session, &stream.worktree);
@@ -1050,9 +1142,9 @@ impl App {
             let exact = (window.0..=window.1).contains(&i);
             f.lay_out(measure, exact, &self.session, mine, &self.cache);
         }
-        stream.measure(self.settings.headers == Headers::Text);
+        stream.measure(header_rows);
         if let (Some(row), Some(f)) = (anchor_row, stream.files.get(self.top.file)) {
-            self.top.line = f.body_start() + f.heights.start(row);
+            self.top.line = f.body_start(header_rows) + f.heights.start(row);
         }
         stream.laid_out = Some((width, layout, wrap, window));
         self.restore_anchor();
@@ -1065,6 +1157,7 @@ impl App {
         let Some((path, at)) = &self.pending_anchor else {
             return;
         };
+        let header_rows = self.stream.as_ref().map_or(1, |s| s.header_rows);
         let Some(f) = self
             .stream
             .as_ref()
@@ -1090,11 +1183,12 @@ impl App {
                     .unwrap_or(f.rows.len() - 1);
                 let row = u32::try_from(row).unwrap_or(0);
                 let height = f.heights.start(row + 1) - f.heights.start(row);
-                self.top.line =
-                    f.body_start() + f.heights.start(row) + sub.min(height.saturating_sub(1));
+                self.top.line = f.body_start(header_rows)
+                    + f.heights.start(row)
+                    + sub.min(height.saturating_sub(1));
             }
             (_, SourceLine::Display(line)) => {
-                self.top.line = line.min(f.body_start() + f.body_lines());
+                self.top.line = line.min(f.body_start(header_rows) + f.body_lines());
             }
             _ => {}
         }
@@ -1129,6 +1223,14 @@ impl App {
             LayoutChoice::Auto if width >= SPLIT_MIN_WIDTH => Layout::Split,
             LayoutChoice::Split => Layout::Split,
             LayoutChoice::Unified | LayoutChoice::Auto => Layout::Unified,
+        }
+    }
+
+    /// Display rows each file header takes.
+    pub(crate) fn header_rows(&self) -> u32 {
+        match self.settings.headers {
+            Headers::Images => 2,
+            Headers::Text => 1,
         }
     }
 
@@ -1183,17 +1285,21 @@ impl App {
             };
         }
         let local = local - f.above;
-        if local == 0 {
-            return Line::Header { file };
+        let hr = stream.header_rows;
+        if local < hr {
+            return Line::Header {
+                file,
+                row: u8::try_from(local).unwrap_or(0),
+            };
         }
-        if local <= f.card_lines() {
+        if local < hr + f.card_lines() {
             return Line::Cards {
                 file,
                 review: false,
-                line: local - 1,
+                line: local - hr,
             };
         }
-        let body = local - 1 - f.card_lines();
+        let body = local - hr - f.card_lines();
         if body >= f.body_lines() {
             return Line::Spacer;
         }
@@ -1280,7 +1386,8 @@ impl App {
                 );
                 if change && !in_change {
                     // Leave a little context above the change.
-                    let line = stream.offsets[fi] + f.body_start() + f.heights.start(ri);
+                    let line =
+                        stream.offsets[fi] + f.body_start(stream.header_rows) + f.heights.start(ri);
                     starts.push(line.saturating_sub(2).max(stream.offsets[fi]));
                 }
                 in_change = change;
@@ -1702,7 +1809,7 @@ mod tests {
         let s = app.stream.as_ref().expect("loaded");
         // a: header + 2 rows + spacer; b: header + 2 rows + spacer.
         assert_eq!(s.offsets, vec![0, 4, 8]);
-        assert_eq!(app.line_at(0), Line::Header { file: 0 });
+        assert_eq!(app.line_at(0), Line::Header { file: 0, row: 0 });
         assert_eq!(
             app.line_at(2),
             Line::Body {
@@ -1712,7 +1819,7 @@ mod tests {
             }
         );
         assert_eq!(app.line_at(3), Line::Spacer);
-        assert_eq!(app.line_at(4), Line::Header { file: 1 });
+        assert_eq!(app.line_at(4), Line::Header { file: 1, row: 0 });
         let labels: Vec<_> = app
             .sidebar
             .rows()
@@ -1726,15 +1833,19 @@ mod tests {
     }
 
     #[test]
-    fn image_headers_follow_the_last_line_before_them() {
+    fn image_headers_take_two_rows_with_a_spacer_between_files() {
         let mut app = app_with(&[("a.rs", "x\n", "y\n"), ("b/c.rs", "", "1\n2\n")]);
         app.settings.headers = Headers::Images;
         app.layout(80, 40);
         let s = app.stream.as_ref().expect("loaded");
-        // a: header + 2 rows; b: header + 2 rows.
-        assert_eq!(s.offsets, vec![0, 3, 6]);
-        assert_eq!(app.line_at(3), Line::Header { file: 1 });
-        assert_eq!(app.line_at(6), Line::Spacer, "past the end");
+        // a: 2-row header + 2 rows + spacer; b: 2-row header + 2 rows + spacer.
+        assert_eq!(s.offsets, vec![0, 5, 10]);
+        assert_eq!(app.line_at(0), Line::Header { file: 0, row: 0 });
+        assert_eq!(app.line_at(1), Line::Header { file: 0, row: 1 });
+        assert_eq!(app.line_at(4), Line::Spacer);
+        assert_eq!(app.line_at(5), Line::Header { file: 1, row: 0 });
+        assert_eq!(app.line_at(6), Line::Header { file: 1, row: 1 });
+        assert_eq!(app.line_at(10), Line::Spacer, "past the end");
     }
 
     #[test]
@@ -1750,7 +1861,7 @@ mod tests {
         // a: header + spacer; b: header + 2 rows + spacer.
         assert_eq!(offsets(&app), vec![0, 2, 6]);
         assert_eq!(app.line_at(1), Line::Spacer);
-        assert_eq!(app.line_at(2), Line::Header { file: 1 });
+        assert_eq!(app.line_at(2), Line::Header { file: 1, row: 0 });
         app.toggle_fold_all();
         app.layout(80, 40);
         assert_eq!(offsets(&app), vec![0, 2, 4]);
@@ -1783,7 +1894,7 @@ mod tests {
         let offsets = |app: &App| app.stream.as_ref().expect("loaded").offsets.clone();
         // a: header + 2 rows + spacer; b hidden; c folded: header + spacer.
         assert_eq!(offsets(&app), vec![0, 4, 4, 6]);
-        assert_eq!(app.line_at(4), Line::Header { file: 2 });
+        assert_eq!(app.line_at(4), Line::Header { file: 2, row: 0 });
         assert_eq!(app.top.file, 2, "the view moves off the hidden file");
         assert!(
             app.stream.as_ref().expect("loaded").files[2].folded,

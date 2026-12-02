@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::app::{App, Body, FileTexts, FileView, Focus, Line, Mode};
+use crate::app::{App, Body, FileTexts, FileView, Focus, Hits, Line, Mode, StatusAction};
 use crate::cards::{self, Placed};
 use crate::diff::FileDiff;
 use crate::highlight::{Lines, Role, Run};
@@ -31,12 +31,22 @@ use switcher::draw_switcher;
 /// Sidebar width when the user has not chosen one: a fifth of the screen.
 const SIDEBAR_MIN: u16 = 26;
 const SIDEBAR_MAX: u16 = 32;
-/// Below this width the diff gets the whole screen.
-const SIDEBAR_HIDE_BELOW: u16 = 80;
+/// Below this width the docked sidebar hides and becomes a slide-over drawer.
+pub(crate) const SIDEBAR_HIDE_BELOW: u16 = 80;
 /// The status mark of a file, coloured by its status.
 pub(crate) const STATUS_MARK: &str = "●";
 /// A reviewed file, or a folder whose files are all reviewed.
 pub(crate) const REVIEWED_MARK: &str = "✓";
+
+/// Height of the full-width top file sheet on narrow screens: fits the
+/// branch header, visible tree rows, and a bottom rule, clamped to the pane.
+pub(crate) fn drawer_height(app: &App, pane_height: u16) -> u16 {
+    let head = u16::try_from(app.header_rows()).unwrap_or(1);
+    let rows = u16::try_from(app.sidebar.rows().len())
+        .unwrap_or(u16::MAX)
+        .max(1);
+    (head + rows + 1).min(pane_height)
+}
 
 /// The sidebar's width on a screen `width` columns wide; 0 when hidden.
 pub(crate) fn sidebar_width(app: &App, width: u16) -> u16 {
@@ -77,21 +87,33 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     let full = frame.area();
     lay_out(app, full);
     let (files, diff, status) = areas(app, full);
+    if files.width > 0 {
+        app.drawer = false;
+    }
     let buf = frame.buffer_mut();
     let p = app.palette.clone();
+    let mut hits = Hits::default();
     fill(buf, full, Style::new().bg(p.bg).fg(p.fg));
     if files.width > 0 {
-        draw_sidebar(buf, app, files);
+        draw_sidebar(buf, app, files, true, &mut hits);
     }
     draw_diff(buf, app, diff);
-    draw_status(buf, app, status);
+    if files.width == 0 && app.drawer {
+        let pane_h = full.height.saturating_sub(1);
+        let dh = drawer_height(app, pane_h);
+        let drawer = Rect::new(full.x, full.y, full.width, dh);
+        hits.drawer = drawer;
+        draw_sidebar(buf, app, drawer, false, &mut hits);
+    }
+    draw_status(buf, app, status, &mut hits);
     match &app.mode {
-        Mode::Switcher(sw) => draw_switcher(buf, app, sw, full),
-        Mode::Editor(ed) => draw_editor(buf, app, ed, diff),
-        Mode::Picker(pk) => draw_picker(buf, app, pk, full),
-        Mode::Help => draw_help(buf, &p, full),
+        Mode::Switcher(sw) => draw_switcher(buf, app, sw, full, &mut hits),
+        Mode::Editor(ed) => draw_editor(buf, app, ed, diff, &mut hits),
+        Mode::Picker(pk) => draw_picker(buf, app, pk, full, &mut hits),
+        Mode::Help => draw_help(buf, &p, full, &mut hits),
         Mode::Normal | Mode::Visual(_) | Mode::Prefix => {}
     }
+    app.hits = hits;
 }
 
 /// Fits a folder chain like `docs/runbooks/billing/` into `max` cells by
@@ -180,47 +202,6 @@ pub(crate) fn status_color(p: &Palette, status: Status) -> Color {
     }
 }
 
-/// Counts as `+a` and ` −r`, leaving out a zero side when the other is not.
-fn count_text(a: u32, r: u32) -> (String, String) {
-    match (a, r) {
-        (_, 0) if a > 0 => (format!("+{a}"), String::new()),
-        (0, _) if r > 0 => (String::new(), format!("−{r}")),
-        _ => (format!("+{a}"), format!(" −{r}")),
-    }
-}
-
-/// Added and removed counts drawn right-aligned to `end`; returns their
-/// starting column.
-#[expect(clippy::many_single_char_names, reason = "cell coordinates")]
-fn put_counts(
-    buf: &mut Buffer,
-    end: u16,
-    y: u16,
-    (a, r): (u32, u32),
-    bg: Color,
-    p: &Palette,
-) -> u16 {
-    let (added, removed) = count_text(a, r);
-    let x = end.saturating_sub(cells(&added) + cells(&removed));
-    let aw = put(
-        buf,
-        x,
-        y,
-        &added,
-        end - x,
-        Style::new().bg(bg).fg(p.green_dim),
-    );
-    put(
-        buf,
-        x + aw,
-        y,
-        &removed,
-        end - x - aw,
-        Style::new().bg(bg).fg(p.red_dim),
-    );
-    x
-}
-
 fn draw_diff(buf: &mut Buffer, app: &App, area: Rect) {
     let p = &app.palette;
     if area.width == 0 || area.height == 0 {
@@ -278,11 +259,22 @@ fn draw_diff(buf: &mut Buffer, app: &App, area: Rect) {
             }
         }
     }
-    if let Some(file) = app.pinned_header()
-        && area.height > 0
-    {
-        let row = Rect::new(area.x, area.y, area.width, 1);
-        draw_line(buf, app, row, Line::Header { file });
+    if let Some(file) = app.pinned_header() {
+        let hr = u16::try_from(app.header_rows())
+            .unwrap_or(1)
+            .min(area.height);
+        for row_idx in 0..hr {
+            let row = Rect::new(area.x, area.y + row_idx, area.width, 1);
+            draw_line(
+                buf,
+                app,
+                row,
+                Line::Header {
+                    file,
+                    row: u8::try_from(row_idx).unwrap_or(0),
+                },
+            );
+        }
     }
     if app.focus == Focus::Diff && app.editor().is_none() && app.cursor_row < area.height {
         let y = area.y + app.cursor_row;
@@ -347,7 +339,9 @@ fn mark_numbers(
     };
     let nw = f.number_width();
     let (x, w) = match (f.layout(), side) {
-        (crate::plan::Layout::Unified, _) => (row.x, nw * 2 + 2),
+        (crate::plan::Layout::Unified, _) => {
+            (row.x, crate::app::unified_numbers_width(row.width, nw))
+        }
         (crate::plan::Layout::Split, review::Side::Old) => (row.x, nw + 1),
         (crate::plan::Layout::Split, review::Side::New) => {
             (row.x + row.width.saturating_sub(1) / 2 + 1, nw + 1)
@@ -456,7 +450,7 @@ fn draw_line(buf: &mut Buffer, app: &App, area: Rect, line: Line) {
     let Some(stream) = &app.stream else { return };
     match line {
         Line::Spacer => fill(buf, area, Style::new().bg(p.bg)),
-        Line::Header { file } => draw_header(buf, app, area, file),
+        Line::Header { file, row } => draw_header(buf, app, area, file, row),
         Line::Cards { file, review, line } => {
             fill(buf, area, Style::new().bg(p.bg));
             let placed = if review {
@@ -540,12 +534,17 @@ fn highlights<'a>(app: &'a App, f: &FileView, id: Option<gix::ObjectId>) -> Opti
     app.cache.highlight(&(id?, lang))
 }
 
-fn draw_header(buf: &mut Buffer, app: &App, area: Rect, file: usize) {
+#[expect(clippy::too_many_lines, reason = "one header row drawn left to right")]
+fn draw_header(buf: &mut Buffer, app: &App, area: Rect, file: usize, row: u8) {
     let p = &app.palette;
     let Some(stream) = &app.stream else { return };
     let f = &stream.files[file];
     if let Some(&id) = app.header_images.get(&file) {
-        dots_tui::kitty::paint_placeholders(buf, area, id, p.header_bg);
+        dots_tui::kitty::paint_placeholder_row(buf, area, id, u16::from(row), p.header_bg);
+        return;
+    }
+    if row > 0 {
+        fill(buf, area, Style::new().bg(p.header_bg).fg(p.fg));
         return;
     }
     fill(buf, area, Style::new().bg(p.header_bg).fg(p.fg));
@@ -571,7 +570,19 @@ fn draw_header(buf: &mut Buffer, app: &App, area: Rect, file: usize) {
     );
     let muted = Style::new().bg(bg).fg(p.muted);
     let note = app.header_note(&f.change).map(|m| format!("  {m}"));
-    let counts = f.counts().map(|(a, r)| (format!("+{a}"), format!(" −{r}")));
+    let counts = f.counts().map(|(a, r)| {
+        let added = if a > 0 {
+            format!("+{a}")
+        } else {
+            String::new()
+        };
+        let removed = match (a > 0, r > 0) {
+            (true, true) => format!(" −{r}"),
+            (false, true) => format!("−{r}"),
+            (_, false) => String::new(),
+        };
+        (added, removed)
+    });
     let counts_w = counts
         .as_ref()
         .map_or(0, |(a, r)| a.chars().count() + r.chars().count());
@@ -705,16 +716,21 @@ fn draw_row(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, row: Row, sub: u32) 
         Row::Gap { hidden, .. } => {
             // A separator: the marker under the line numbers, the count
             // where code starts, and a quiet hint at the right.
-            let style = Style::new().bg(p.gap_bg).fg(p.muted);
+            let hovered = ctx.app.hovered(area);
+            let bg = if hovered { p.header_bg } else { p.panel };
+            let style = Style::new().bg(bg).fg(if hovered { p.fg } else { p.muted });
             fill(buf, area, style);
-            let gutter = (ctx.number_width * 2 + 2).min(area.width);
+            let gutter =
+                crate::app::unified_numbers_width(area.width, ctx.number_width).min(area.width);
             put(
                 buf,
                 area.x + gutter.saturating_sub(4) / 2,
                 area.y,
                 "⋯",
                 gutter,
-                style,
+                Style::new()
+                    .bg(bg)
+                    .fg(if hovered { p.muted } else { p.faint }),
             );
             let text = format!(
                 "{hidden} unchanged line{}",
@@ -722,7 +738,7 @@ fn draw_row(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, row: Row, sub: u32) 
             );
             let x = area.x + gutter + 1;
             let used = put(buf, x, area.y, &text, area.right().saturating_sub(x), style);
-            let hint = "enter to expand ";
+            let hint = "enter to expand  ";
             let hint_w = u16::try_from(width(hint)).unwrap_or(u16::MAX);
             if gutter + 1 + used + hint_w + 2 <= area.width {
                 put(
@@ -731,7 +747,9 @@ fn draw_row(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, row: Row, sub: u32) 
                     area.y,
                     hint,
                     hint_w,
-                    Style::new().bg(p.gap_bg).fg(p.faint),
+                    Style::new()
+                        .bg(bg)
+                        .fg(if hovered { p.accent } else { p.faint }),
                 );
             }
         }
@@ -762,8 +780,17 @@ fn draw_row(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, row: Row, sub: u32) 
                 },
             };
             let (bg, gutter_bg, sign, sign_fg) = ctx.style(side);
+            let compact = area.width < crate::app::COMPACT_GUTTER_BELOW;
+            let num_w = crate::app::unified_numbers_width(area.width, nw);
+            let gutter_hit = Rect::new(area.x, area.y, (num_w + 2).min(area.width), 1);
+            let gutter_hovered = sub == 0 && ctx.app.hovered(gutter_hit);
+            let gutter_bg = if gutter_hovered {
+                p.selection
+            } else {
+                gutter_bg
+            };
             fill(buf, area, Style::new().bg(bg));
-            let gutter = Rect::new(area.x, area.y, (nw * 2 + 2).min(area.width), 1);
+            let gutter = Rect::new(area.x, area.y, num_w.min(area.width), 1);
             fill(buf, gutter, Style::new().bg(gutter_bg));
             if sub == 0 {
                 let num = |n: Option<u32>| {
@@ -772,28 +799,41 @@ fn draw_row(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, row: Row, sub: u32) 
                         |n| format!("{:>w$}", n + 1, w = usize::from(nw)),
                     )
                 };
-                let nums = format!("{} {} ", num(old), num(new));
+                let nums = if compact {
+                    format!("{} ", num(new.or(old)))
+                } else {
+                    format!("{} {} ", num(old), num(new))
+                };
                 put(
                     buf,
                     area.x,
                     area.y,
                     &nums,
                     area.width,
-                    Style::new().bg(gutter_bg).fg(p.faint),
+                    Style::new()
+                        .bg(gutter_bg)
+                        .fg(if gutter_hovered { p.accent } else { p.faint }),
                 );
-                put(
-                    buf,
-                    area.x + nw * 2 + 2,
-                    area.y,
-                    sign,
-                    1,
-                    Style::new().bg(bg).fg(sign_fg).add_modifier(Modifier::BOLD),
-                );
+                let (mark, sign_style) = if gutter_hovered {
+                    (
+                        "+",
+                        Style::new()
+                            .bg(p.selection)
+                            .fg(p.accent)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                } else {
+                    (
+                        sign,
+                        Style::new().bg(bg).fg(sign_fg).add_modifier(Modifier::BOLD),
+                    )
+                };
+                put(buf, area.x + num_w, area.y, mark, 1, sign_style);
             }
             let code = Rect::new(
-                area.x + nw * 2 + 4,
+                area.x + num_w + 2,
                 area.y,
-                area.width.saturating_sub(nw * 2 + 4),
+                area.width.saturating_sub(num_w + 2),
                 1,
             );
             draw_code(buf, ctx, code, side, sub);
@@ -853,6 +893,13 @@ fn draw_half(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, side: Side, sub: u3
         return;
     };
     let (bg, gutter_bg, sign, sign_fg) = ctx.style(side);
+    let gutter_hit = Rect::new(area.x, area.y, (nw + 3).min(area.width), 1);
+    let gutter_hovered = sub == 0 && ctx.app.hovered(gutter_hit);
+    let gutter_bg = if gutter_hovered {
+        p.selection
+    } else {
+        gutter_bg
+    };
     fill(buf, area, Style::new().bg(bg));
     fill(
         buf,
@@ -866,16 +913,25 @@ fn draw_half(buf: &mut Buffer, ctx: &RowCtx<'_>, area: Rect, side: Side, sub: u3
             area.y,
             &format!("{:>w$} ", n + 1, w = usize::from(nw)),
             area.width,
-            Style::new().bg(gutter_bg).fg(p.faint),
+            Style::new()
+                .bg(gutter_bg)
+                .fg(if gutter_hovered { p.accent } else { p.faint }),
         );
-        put(
-            buf,
-            area.x + nw + 1,
-            area.y,
-            sign,
-            1,
-            Style::new().bg(bg).fg(sign_fg).add_modifier(Modifier::BOLD),
-        );
+        let (mark, sign_style) = if gutter_hovered {
+            (
+                "+",
+                Style::new()
+                    .bg(p.selection)
+                    .fg(p.accent)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            (
+                sign,
+                Style::new().bg(bg).fg(sign_fg).add_modifier(Modifier::BOLD),
+            )
+        };
+        put(buf, area.x + nw + 1, area.y, mark, 1, sign_style);
     }
     let code = Rect::new(
         area.x + nw + 3,
@@ -1124,23 +1180,109 @@ fn draw_owners(buf: &mut Buffer, app: &App, x: u16, y: u16, end: u16) -> u16 {
     clippy::too_many_lines,
     reason = "the status line's parts, drawn left to right"
 )]
-fn draw_status(buf: &mut Buffer, app: &App, area: Rect) {
+fn draw_status(buf: &mut Buffer, app: &App, area: Rect, hits: &mut Hits) {
     let p = &app.palette;
     let bg = p.header_bg;
     fill(buf, area, Style::new().bg(bg).fg(p.muted));
     let mut x = area.x + 1;
     let end = area.right();
     let muted = Style::new().bg(bg).fg(p.muted);
+    let mut put_btn = |buf: &mut Buffer,
+                       x: u16,
+                       text: &str,
+                       base: Style,
+                       hover_fg: Color,
+                       action: StatusAction|
+     -> u16 {
+        let w = cells(text).min(end.saturating_sub(x));
+        let r = Rect::new(x, area.y, w, 1);
+        let style = if app.hovered(r) {
+            base.fg(hover_fg).add_modifier(Modifier::UNDERLINED)
+        } else {
+            base
+        };
+        let used = put(buf, x, area.y, text, w, style);
+        if used > 0 {
+            hits.status.push((Rect::new(x, area.y, used, 1), action));
+        }
+        used
+    };
+    // On narrow/mobile screens (< SIDEBAR_HIDE_BELOW), keep essential tap
+    // buttons guaranteed visible instead of letting prose push them off.
+    if area.width < SIDEBAR_HIDE_BELOW {
+        let menu_style = Style::new()
+            .bg(bg)
+            .fg(if app.drawer { p.accent } else { p.fg })
+            .add_modifier(Modifier::BOLD);
+        x += put_btn(buf, x, "☰", menu_style, p.accent, StatusAction::Sidebar);
+        x += put(buf, x, area.y, " ", end - x, muted);
+        let branch = truncate_middle(&app.repo.worktrees[app.current].branch, 16);
+        x += put_btn(
+            buf,
+            x,
+            &branch,
+            Style::new().bg(bg).fg(p.fg).add_modifier(Modifier::BOLD),
+            p.accent,
+            StatusAction::Switcher,
+        );
+        if app.visual().is_some() {
+            x += put(buf, x, area.y, " ", end - x, muted);
+            x += put_btn(
+                buf,
+                x,
+                "[comment]",
+                muted.fg(p.accent).add_modifier(Modifier::BOLD),
+                p.fg,
+                StatusAction::Comment,
+            );
+        } else {
+            let drafts = app.session.state().drafts().count();
+            if drafts > 0 {
+                x += put(buf, x, area.y, "  ", end - x, muted);
+                x += put_btn(
+                    buf,
+                    x,
+                    &format!("{drafts} draft{}", if drafts == 1 { "" } else { "s" }),
+                    muted.fg(p.accent).add_modifier(Modifier::BOLD),
+                    p.fg,
+                    StatusAction::SendReview,
+                );
+            }
+        }
+        let agent_label = if app.target.is_empty() || app.target.contains("assign") {
+            "→ agent"
+        } else {
+            "→ pi"
+        };
+        let right_segs = [
+            (agent_label, Some(StatusAction::PickAgent)),
+            (" · ", None),
+            ("?", Some(StatusAction::Help)),
+            (" ", None),
+        ];
+        let rw: u16 = right_segs.iter().map(|(s, _)| cells(s)).sum();
+        if x + rw < end {
+            let mut rx = end - rw;
+            for (text, action) in right_segs {
+                if let Some(action) = action {
+                    rx += put_btn(buf, rx, text, muted.fg(p.muted), p.accent, action);
+                } else {
+                    rx += put(buf, rx, area.y, text, end - rx, muted.fg(p.faint));
+                }
+            }
+        }
+        return;
+    }
     // The sidebar names the branch; without it the status line does.
     if app.areas.files.width == 0 {
         let branch = &app.repo.worktrees[app.current].branch;
-        x += put(
+        x += put_btn(
             buf,
             x,
-            area.y,
             branch,
-            end - x,
             Style::new().bg(bg).fg(p.fg).add_modifier(Modifier::BOLD),
+            p.accent,
+            StatusAction::Switcher,
         );
         x += put(buf, x, area.y, "  ", end - x, muted);
     }
@@ -1153,6 +1295,15 @@ fn draw_status(buf: &mut Buffer, app: &App, area: Rect) {
             end - x,
             muted.fg(p.accent).add_modifier(Modifier::BOLD),
         );
+        x += put_btn(
+            buf,
+            x,
+            "[comment]",
+            muted.fg(p.accent).add_modifier(Modifier::BOLD),
+            p.fg,
+            StatusAction::Comment,
+        );
+        x += put(buf, x, area.y, "  ", end - x, muted);
     }
     if app.settings.since {
         x += put(
@@ -1165,14 +1316,15 @@ fn draw_status(buf: &mut Buffer, app: &App, area: Rect) {
         );
     }
     if let Some(filter) = &app.author_filter {
-        x += put(
+        x += put_btn(
             buf,
             x,
-            area.y,
-            &format!("only {}  ", filter.label()),
-            end - x,
+            &format!("only {}", filter.label()),
             muted.fg(p.amber).add_modifier(Modifier::BOLD),
+            p.fg,
+            StatusAction::AuthorFilter,
         );
+        x += put(buf, x, area.y, "  ", end - x, muted);
     }
     if let Some(stream) = &app.stream {
         let reviewed = stream.shown().filter(|(_, f)| f.reviewed).count();
@@ -1203,20 +1355,39 @@ fn draw_status(buf: &mut Buffer, app: &App, area: Rect) {
         }
         let drafts = app.session.state().drafts().count();
         if drafts > 0 {
-            x += put(
+            x += put(buf, x, area.y, "  ", end - x, muted);
+            x += put_btn(
                 buf,
                 x,
-                area.y,
-                &format!("  {drafts} draft{}", if drafts == 1 { "" } else { "s" }),
-                end - x,
+                &format!("{drafts} draft{}", if drafts == 1 { "" } else { "s" }),
                 muted.fg(p.accent),
+                p.fg,
+                StatusAction::SendReview,
             );
         }
     }
     x += draw_owners(buf, app, x, area.y, end);
-    if !app.target.is_empty() {
-        x += put(buf, x, area.y, "  ", end - x, muted);
-        x += put(buf, x, area.y, &app.target, end - x, muted.fg(p.fg));
+    let target = if app.target.is_empty() {
+        "→ assign agent"
+    } else {
+        app.target.as_str()
+    };
+    x += put(buf, x, area.y, "  ", end - x, muted);
+    x += put_btn(
+        buf,
+        x,
+        target,
+        muted.fg(p.fg),
+        p.accent,
+        StatusAction::PickAgent,
+    );
+    if let Some(m) = &app.message {
+        let msg = format!("{m} ");
+        let rw = cells(&msg);
+        if x + rw + 2 < end {
+            put(buf, end - rw, area.y, &msg, rw, muted.fg(p.faint));
+        }
+        return;
     }
     let layout = match app.effective_layout(app.areas.diff.width) {
         crate::plan::Layout::Unified => "unified",
@@ -1226,17 +1397,38 @@ fn draw_status(buf: &mut Buffer, app: &App, area: Rect) {
         crate::repo::Mode::Base => "branch",
         crate::repo::Mode::Head => "uncommitted",
     };
-    let moves = moves_status(app);
-    let right = match &app.message {
-        Some(m) => format!("{m} "),
-        None => format!(
-            "{mode} · {layout}{}{moves} · ? ",
-            if app.settings.wrap { "" } else { " · nowrap" }
-        ),
+    let wrap = if app.settings.wrap { "wrap" } else { "nowrap" };
+    let files_label = if app.settings.sidebar {
+        "files"
+    } else {
+        "+files"
     };
-    let rw = cells(&right);
+    let moves = moves_status(app);
+    let mut segs: Vec<(String, Option<StatusAction>)> = vec![
+        (files_label.to_owned(), Some(StatusAction::Sidebar)),
+        (" · ".to_owned(), None),
+        (mode.to_owned(), Some(StatusAction::Mode)),
+        (" · ".to_owned(), None),
+        (layout.to_owned(), Some(StatusAction::Layout)),
+        (" · ".to_owned(), None),
+        (wrap.to_owned(), Some(StatusAction::Wrap)),
+    ];
+    if !moves.is_empty() {
+        segs.push((moves, None));
+    }
+    segs.push((" · ".to_owned(), None));
+    segs.push(("?".to_owned(), Some(StatusAction::Help)));
+    segs.push((" ".to_owned(), None));
+    let rw: u16 = segs.iter().map(|(s, _)| cells(s)).sum();
     if x + rw + 2 < end {
-        put(buf, end - rw, area.y, &right, rw, muted.fg(p.faint));
+        let mut rx = end - rw;
+        for (text, action) in segs {
+            if let Some(action) = action {
+                rx += put_btn(buf, rx, &text, muted.fg(p.faint), p.fg, action);
+            } else {
+                rx += put(buf, rx, area.y, &text, end - rx, muted.fg(p.faint));
+            }
+        }
     }
 }
 

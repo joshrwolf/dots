@@ -76,7 +76,7 @@ impl ListItem {
 
 /// The file tree of a stream, the rows left showing outside collapsed
 /// directories, and the selected one of them.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Sidebar {
     /// The whole file tree.
     tree: Vec<ListItem>,
@@ -86,6 +86,23 @@ pub(crate) struct Sidebar {
     collapsed: HashSet<String>,
     /// The selected row, an index into `list` while it has rows.
     cursor: usize,
+    /// First visible row when the user scrolled the pane directly.
+    scroll: usize,
+    /// Whether the viewport follows `cursor` (true after keyboard/jump moves).
+    follow_cursor: bool,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            tree: Vec::new(),
+            list: Vec::new(),
+            collapsed: HashSet::new(),
+            cursor: 0,
+            scroll: 0,
+            follow_cursor: true,
+        }
+    }
 }
 
 impl Sidebar {
@@ -93,6 +110,8 @@ impl Sidebar {
     pub(crate) fn reset(&mut self) {
         self.collapsed.clear();
         self.cursor = 0;
+        self.scroll = 0;
+        self.follow_cursor = true;
     }
 
     /// Builds the tree of the `files` shown, keeping collapsed directories.
@@ -100,6 +119,7 @@ impl Sidebar {
         self.tree = list_items(files);
         self.list = visible(&self.tree, &self.collapsed);
         self.cursor = self.cursor.min(self.list.len().saturating_sub(1));
+        self.scroll = self.scroll.min(self.list.len().saturating_sub(1));
     }
 
     /// The rows shown.
@@ -120,6 +140,7 @@ impl Sidebar {
     pub(crate) fn select(&mut self, row: usize) {
         if row < self.list.len() {
             self.cursor = row;
+            self.follow_cursor = true;
         }
     }
 
@@ -142,6 +163,7 @@ impl Sidebar {
     pub(crate) fn follow_file(&mut self, index: usize) {
         if let Some(row) = self.row_of_file(index) {
             self.cursor = row;
+            self.follow_cursor = true;
         }
     }
 
@@ -180,12 +202,31 @@ impl Sidebar {
         (0..row).rev().find(|&r| self.list[r].depth() < depth)
     }
 
-    /// The first row shown in a list `rows` tall: the cursor stays near
-    /// the middle.
+    /// Scrolls the sidebar viewport by `delta` rows without moving the
+    /// cursor or jumping the diff pane.
+    pub(crate) fn scroll_by(&mut self, delta: i64, rows: usize) {
+        let max_start = self.list.len().saturating_sub(rows);
+        let cur = self.list_start(rows);
+        let next = if delta >= 0 {
+            cur.saturating_add(usize::try_from(delta).unwrap_or(0))
+                .min(max_start)
+        } else {
+            cur.saturating_sub(usize::try_from(delta.unsigned_abs()).unwrap_or(0))
+        };
+        self.scroll = next;
+        self.follow_cursor = false;
+    }
+
+    /// The first row shown in a list `rows` tall: follows the cursor after
+    /// keyboard moves, or holds the user's scroll position after mouse wheel
+    /// scrolling.
     pub(crate) fn list_start(&self, rows: usize) -> usize {
-        self.cursor
-            .saturating_sub(rows / 2)
-            .min(self.list.len().saturating_sub(rows))
+        let max_start = self.list.len().saturating_sub(rows);
+        if self.follow_cursor {
+            self.cursor.saturating_sub(rows / 2).min(max_start)
+        } else {
+            self.scroll.min(max_start)
+        }
     }
 }
 
@@ -394,5 +435,31 @@ mod tests {
         assert!(!app.dir_summary(2..4).2);
         app.stream.as_mut().expect("loaded").files[3].reviewed = true;
         assert!(app.dir_summary(2..4).2);
+    }
+
+    #[test]
+    fn scrolling_sidebar_moves_viewport_without_moving_cursor() {
+        let mut app = crate::app::fixture::app_with(&[
+            ("a.rs", "", "1\n"),
+            ("b.rs", "", "1\n"),
+            ("c.rs", "", "1\n"),
+            ("d.rs", "", "1\n"),
+            ("e.rs", "", "1\n"),
+            ("f.rs", "", "1\n"),
+        ]);
+        app.layout(80, 20);
+        assert_eq!(app.sidebar.cursor(), 0);
+        assert_eq!(app.sidebar.list_start(3), 0);
+        app.sidebar.scroll_by(2, 3);
+        assert_eq!(app.sidebar.cursor(), 0);
+        assert_eq!(app.sidebar.list_start(3), 2);
+        app.sidebar.scroll_by(10, 3);
+        assert_eq!(app.sidebar.list_start(3), 3, "clamped to max start");
+        app.sidebar.scroll_by(-2, 3);
+        assert_eq!(app.sidebar.list_start(3), 1);
+        // Keyboard selection resumes following the cursor.
+        app.sidebar.select(5);
+        assert_eq!(app.sidebar.cursor(), 5);
+        assert_eq!(app.sidebar.list_start(3), 3);
     }
 }

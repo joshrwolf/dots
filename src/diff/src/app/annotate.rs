@@ -611,10 +611,15 @@ impl App {
         }
         for (i, f) in stream.files.iter().enumerate() {
             if let Some(p) = f.file_cards.iter().find(|p| p.card == card) {
-                return Some(stream.offsets[i] + f.above + 1 + p.start);
+                return Some(stream.offsets[i] + f.above + stream.header_rows + p.start);
             }
             if let Some(p) = f.cards.iter().find(|p| p.card == card) {
-                return Some(stream.offsets[i] + f.body_start() + f.heights.start(p.row) + p.start);
+                return Some(
+                    stream.offsets[i]
+                        + f.body_start(stream.header_rows)
+                        + f.heights.start(p.row)
+                        + p.start,
+                );
             }
         }
         None

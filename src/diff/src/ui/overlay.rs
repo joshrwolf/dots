@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
-use crate::app::App;
+use crate::app::{App, Hits};
 use crate::editor::Editor;
 use crate::keys::BINDINGS;
 use crate::picker::Picker;
@@ -16,7 +16,7 @@ use crate::theme::Palette;
 
 /// The comment editor, over the bottom of the diff pane.
 #[expect(clippy::too_many_lines, reason = "one region drawn top to bottom")]
-pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect) {
+pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect, hits: &mut Hits) {
     let p = &app.palette;
     let lines = ed.buffer.lines();
     let w = area.width.saturating_sub(4).clamp(20.min(area.width), 110);
@@ -30,6 +30,7 @@ pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect) 
         w,
         h,
     );
+    hits.overlay_outer = Some(outer);
     let bg = p.panel;
     fill(buf, outer, Style::new().bg(bg).fg(p.fg));
     border(buf, outer, Style::new().bg(bg).fg(p.accent));
@@ -113,12 +114,12 @@ pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect) 
     if cx < inner.right() && cy < inner.bottom() {
         buf[(cx, cy)].set_bg(p.accent).set_fg(p.bg);
     }
-    let hints = "Tab type · Ctrl+Enter or Ctrl+S save · Ctrl+G send now · Esc cancel";
+    let footer = "Tab type · Ctrl+Enter or Ctrl+S save · Ctrl+G send now · Esc cancel";
     put(
         buf,
         inner.x,
         inner.bottom().saturating_sub(1),
-        hints,
+        footer,
         inner.width,
         Style::new().bg(bg).fg(p.muted),
     );
@@ -126,7 +127,7 @@ pub(super) fn draw_editor(buf: &mut Buffer, app: &App, ed: &Editor, area: Rect) 
 
 /// The list of live Pi sessions to send the review to.
 #[expect(clippy::many_single_char_names, reason = "cell coordinates")]
-pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) {
+pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect, hits: &mut Hits) {
     let p = &app.palette;
     let w = 96.min(area.width.saturating_sub(4));
     let n = u16::try_from(pk.agents.len()).unwrap_or(u16::MAX);
@@ -137,6 +138,7 @@ pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) 
         w,
         h + 2,
     );
+    hits.overlay_outer = Some(outer);
     let bg = p.panel;
     fill(buf, outer, Style::new().bg(bg).fg(p.fg));
     border(buf, outer, Style::new().bg(bg).fg(p.rule));
@@ -182,13 +184,17 @@ pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) 
         .enumerate()
     {
         let y = r.y + 3 + u16::try_from(slot).unwrap_or(0);
+        let row_rect = Rect::new(r.x.saturating_sub(1), y, r.width + 2, 1);
+        hits.overlay_rows.push((row_rect, i));
         let a = &pk.agents[agent];
-        let row_bg = if i == pk.cursor { p.selection } else { bg };
-        fill(
-            buf,
-            Rect::new(r.x.saturating_sub(1), y, r.width + 2, 1),
-            Style::new().bg(row_bg),
-        );
+        let row_bg = if i == pk.cursor {
+            p.selection
+        } else if app.hovered(row_rect) {
+            p.header_bg
+        } else {
+            bg
+        };
+        fill(buf, row_rect, Style::new().bg(row_bg));
         let used = put(
             buf,
             r.x,
@@ -224,7 +230,7 @@ pub(super) fn draw_picker(buf: &mut Buffer, app: &App, pk: &Picker, area: Rect) 
 }
 
 #[expect(clippy::many_single_char_names, reason = "cell coordinates")]
-pub(super) fn draw_help(buf: &mut Buffer, p: &Palette, area: Rect) {
+pub(super) fn draw_help(buf: &mut Buffer, p: &Palette, area: Rect, hits: &mut Hits) {
     let w = 80.min(area.width);
     let h = (u16::try_from(BINDINGS.len()).unwrap_or(0) + 4).min(area.height);
     let r = Rect::new(
@@ -233,6 +239,7 @@ pub(super) fn draw_help(buf: &mut Buffer, p: &Palette, area: Rect) {
         w,
         h,
     );
+    hits.overlay_outer = Some(r);
     fill(buf, r, Style::new().bg(p.header_bg).fg(p.fg));
     put(
         buf,

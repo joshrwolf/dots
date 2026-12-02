@@ -1264,6 +1264,65 @@ mod tests {
         assert_eq!(rt.app.global_top(), 0, "the view stayed under help");
     }
 
+    #[test]
+    fn narrow_screen_uses_compact_bar_and_slide_over_drawer() {
+        let (mut rt, _rx) = runtime(TWO);
+        let mut terminal =
+            Terminal::new(ratatui::backend::TestBackend::new(50, 20)).expect("terminal");
+        terminal
+            .draw(|f| crate::ui::draw(f, &mut rt.app))
+            .expect("draw");
+        assert_eq!(rt.app.areas.files.width, 0, "docked sidebar hidden");
+        assert!(!rt.app.drawer);
+        let menu = rt
+            .app
+            .hits
+            .status
+            .iter()
+            .find(|(_, a)| *a == crate::app::StatusAction::Sidebar)
+            .map(|(r, _)| *r)
+            .expect("menu tap button present on narrow status bar");
+        mouse(
+            &mut rt,
+            MouseEventKind::Down(MouseButton::Left),
+            menu.x,
+            menu.y,
+        );
+        assert!(rt.app.drawer, "tapping menu opens drawer");
+        terminal
+            .draw(|f| crate::ui::draw(f, &mut rt.app))
+            .expect("draw");
+        assert!(rt.app.hits.drawer.width == 50, "top sheet spans full width");
+        assert!(
+            rt.app.hits.drawer.height < 19,
+            "small list sizes to content"
+        );
+        // Tapping below the top sheet dismisses it.
+        let below_y = rt.app.hits.drawer.bottom();
+        mouse(&mut rt, MouseEventKind::Down(MouseButton::Left), 5, below_y);
+        assert!(!rt.app.drawer, "tapping below closes top sheet");
+    }
+
+    #[test]
+    fn clicking_or_dragging_the_gutter_opens_a_comment_on_release() {
+        let (mut rt, _rx) = runtime(TWO);
+        let x = rt.app.areas.diff.x + 2;
+        let y = rt.app.areas.diff.y + 1;
+        mouse(&mut rt, MouseEventKind::Down(MouseButton::Left), x, y);
+        assert!(
+            rt.app.editor().is_none(),
+            "editor waits for release so gutter drags can select multiple lines"
+        );
+        mouse(&mut rt, MouseEventKind::Drag(MouseButton::Left), x, y + 1);
+        assert!(rt.app.visual().is_some(), "gutter drag starts visual range");
+        mouse(&mut rt, MouseEventKind::Up(MouseButton::Left), x, y + 1);
+        assert!(
+            rt.app.editor().is_some(),
+            "releasing gutter opens editor: {:?}",
+            rt.app.message
+        );
+    }
+
     fn ctrl(rt: &mut Runtime, c: char) {
         rt.key(KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL));
     }

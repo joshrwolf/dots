@@ -7,7 +7,7 @@ use ratatui::termina::event::{
     KeyCode, KeyEvent, KeyEventKind, Modifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-use crate::app::{Focus, LayoutChoice, Line, ListItem, Mode, Scope};
+use crate::app::{Focus, LayoutChoice, Line, ListItem, Mode, Scope, StatusAction};
 use crate::keys::{self, Action};
 use crate::picker::Batch;
 use crate::repo::{self};
@@ -137,13 +137,21 @@ impl Runtime {
             Action::Comment => self.app.begin_comment(Scope::Lines),
             Action::Suggest => self.app.begin_comment(Scope::Suggestion),
             Action::Visual => self.app.toggle_visual(),
-            Action::Cancel => self.app.end_visual(),
+            Action::Cancel => {
+                if self.app.drawer {
+                    self.app.drawer = false;
+                    self.app.focus = Focus::Diff;
+                } else {
+                    self.app.end_visual();
+                }
+            }
             Action::FileComment => self.app.begin_comment(Scope::File),
             Action::Prefix => self.app.mode = Mode::Prefix,
             Action::Enter if !diff => {
                 let row = self.app.sidebar.cursor();
                 if !self.app.sidebar.toggle_dir(row) {
                     self.app.select_row(row, rows);
+                    self.app.drawer = false;
                     self.app.focus = Focus::Diff;
                 }
             }
@@ -254,9 +262,20 @@ impl Runtime {
                 self.reload();
             }
             Action::Sidebar => {
-                self.app.settings.sidebar = !self.app.settings.sidebar;
-                if !self.app.settings.sidebar {
-                    self.app.focus = Focus::Diff;
+                if self.app.areas.files.width == 0
+                    && self.app.areas.diff.width < crate::ui::SIDEBAR_HIDE_BELOW
+                {
+                    self.app.drawer = !self.app.drawer;
+                    self.app.focus = if self.app.drawer {
+                        Focus::Files
+                    } else {
+                        Focus::Diff
+                    };
+                } else {
+                    self.app.settings.sidebar = !self.app.settings.sidebar;
+                    if !self.app.settings.sidebar {
+                        self.app.focus = Focus::Diff;
+                    }
                 }
             }
             Action::Narrower | Action::Wider => {
@@ -317,59 +336,114 @@ impl Runtime {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "mouse hit-testing and dispatch")]
     pub(super) fn mouse(&mut self, mouse: MouseEvent) -> bool {
-        if self.app.mode.modal() {
-            return false;
-        }
         let at = Position::new(mouse.column, mouse.row);
-        let areas = self.app.areas;
-        let rows = self.view_rows();
-        if let MouseEventKind::Drag(MouseButton::Left) = mouse.kind {
-            // Dragging in the diff selects lines, from where the press was.
-            if self.app.focus != Focus::Diff || !areas.diff.contains(at) {
+        if let MouseEventKind::Moved = mouse.kind {
+            if self.app.hover == Some(at) {
                 return false;
             }
-            if let (Mode::Normal, Some(at)) = (&self.app.mode, self.app.cursor_pos()) {
-                self.app.mode = Mode::Visual(at);
-            }
-            self.app.cursor_row = mouse.row - areas.diff.y;
-            self.app.clamp_cursor(rows);
+            self.app.hover = Some(at);
             return true;
         }
+        if let MouseEventKind::Up(MouseButton::Left) = mouse.kind {
+            let mut changed = false;
+            if self.app.resizing_sidebar {
+                self.app.resizing_sidebar = false;
+                changed = true;
+            }
+            if std::mem::take(&mut self.app.pending_gutter_comment) {
+                self.act(Action::Comment);
+                changed = true;
+            }
+            return changed;
+        }
+        let areas = self.app.areas;
+        if let MouseEventKind::Drag(MouseButton::Left) = mouse.kind {
+            self.app.hover = Some(at);
+            if self.app.resizing_sidebar {
+                let total = areas.files.width + areas.diff.width;
+                let max_w = (total / 2).max(16);
+                let next = mouse.column.saturating_add(1).clamp(16, max_w);
+                self.app.settings.sidebar = true;
+                self.app.settings.sidebar_width = Some(next);
+                return true;
+            }
+            // Dragging in the diff selects lines, from where the press was.
+            if self.app.mode.modal() || self.app.focus != Focus::Diff || !areas.diff.contains(at) {
+                return false;
+            }
+            if let (Mode::Normal, Some(pos)) = (&self.app.mode, self.app.cursor_pos()) {
+                self.app.mode = Mode::Visual(pos);
+            }
+            self.app.cursor_row = mouse.row - areas.diff.y;
+            self.app.clamp_cursor(self.view_rows());
+            return true;
+        }
+        if self.app.mode.modal() {
+            return self.mouse_overlay(mouse.kind, at);
+        }
+        let rows = self.view_rows();
         let delta = match mouse.kind {
             MouseEventKind::ScrollDown => 3,
             MouseEventKind::ScrollUp => -3,
             MouseEventKind::Down(MouseButton::Left) => 0,
             _ => return false,
         };
+        if delta == 0 {
+            if let Some(&(_, action)) = self.app.hits.status.iter().find(|(r, _)| r.contains(at)) {
+                self.status_click(action);
+                return true;
+            }
+            if self.app.drawer && self.app.hits.drawer.width > 0 {
+                let drawer = self.app.hits.drawer;
+                if !drawer.contains(at) {
+                    self.app.drawer = false;
+                    self.app.focus = Focus::Diff;
+                    return true;
+                }
+                if self.app.hits.branch.width > 0 && self.app.hits.branch.contains(at) {
+                    self.app.drawer = false;
+                    self.act(Action::Switcher);
+                    return true;
+                }
+                if let Some(row) = self.row_at_in(drawer, true, mouse.row)
+                    && !self.app.sidebar.toggle_dir(row)
+                {
+                    self.app.select_row(row, rows);
+                    self.app.drawer = false;
+                    self.app.focus = Focus::Diff;
+                }
+                return true;
+            }
+            if self.app.hits.divider.width > 0 && self.app.hits.divider.contains(at) {
+                self.app.resizing_sidebar = true;
+                return true;
+            }
+            if self.app.hits.branch.width > 0 && self.app.hits.branch.contains(at) {
+                self.act(Action::Switcher);
+                return true;
+            }
+        } else if self.app.drawer
+            && self.app.hits.drawer.width > 0
+            && self.app.hits.drawer.contains(at)
+        {
+            let head_rows = u16::try_from(self.app.header_rows()).unwrap_or(1);
+            let list_rows = usize::from(self.app.hits.drawer.height.saturating_sub(head_rows + 1));
+            self.app.sidebar.scroll_by(delta, list_rows);
+            return true;
+        }
         if areas.diff.contains(at) {
             if delta != 0 {
                 self.scroll(delta);
             } else {
-                self.app.focus = Focus::Diff;
-                self.app.end_visual();
-                let y = mouse.row - areas.diff.y;
-                let pinned = self.app.pinned_header().filter(|_| y == 0);
-                if let Some(file) = pinned {
-                    self.app.toggle_fold(file);
-                    return true;
-                }
-                if let Line::Header { file, .. } =
-                    self.app.line_at(self.app.global_top() + u32::from(y))
-                {
-                    self.app.toggle_fold(file);
-                    return true;
-                }
-                self.app.cursor_row = mouse.row - areas.diff.y;
-                self.app.clamp_cursor(rows);
-                if let Line::Body { file, row, .. } = self.app.line_at(self.app.cursor_line()) {
-                    self.app.expand_at(file, row);
-                }
+                self.click_diff(mouse.column, mouse.row, rows);
             }
         } else if areas.files.contains(at) {
             if delta != 0 {
-                self.app.focus = Focus::Files;
-                self.move_by(delta.signum());
+                let head_rows = u16::try_from(self.app.header_rows()).unwrap_or(1);
+                let list_rows = usize::from(areas.files.height.saturating_sub(head_rows));
+                self.app.sidebar.scroll_by(delta, list_rows);
             } else if let Some(row) = self.row_at(mouse.row) {
                 self.app.focus = Focus::Files;
                 if !self.app.sidebar.toggle_dir(row) {
@@ -380,14 +454,190 @@ impl Runtime {
         true
     }
 
-    /// The sidebar row at screen row `y`, below the sidebar's branch line.
+    fn mouse_overlay(&mut self, kind: MouseEventKind, at: Position) -> bool {
+        let outside = self
+            .app
+            .hits
+            .overlay_outer
+            .is_some_and(|outer| !outer.contains(at));
+        let hit_row = self
+            .app
+            .hits
+            .overlay_rows
+            .iter()
+            .find(|(r, _)| r.contains(at))
+            .map(|&(_, idx)| idx);
+        match (kind, std::mem::take(&mut self.app.mode)) {
+            (MouseEventKind::ScrollDown, Mode::Switcher(mut sw)) => {
+                sw.move_by(1);
+                self.app.mode = Mode::Switcher(sw);
+                true
+            }
+            (MouseEventKind::ScrollUp, Mode::Switcher(mut sw)) => {
+                sw.move_by(-1);
+                self.app.mode = Mode::Switcher(sw);
+                true
+            }
+            (MouseEventKind::Down(MouseButton::Left), Mode::Switcher(mut sw)) => {
+                if let Some(idx) = hit_row {
+                    sw.cursor = idx;
+                    if let Some(wt) = sw.selected() {
+                        self.switch(wt);
+                    }
+                    return true;
+                }
+                if !outside {
+                    self.app.mode = Mode::Switcher(sw);
+                }
+                true
+            }
+            (MouseEventKind::ScrollDown, Mode::Picker(mut pk)) => {
+                pk.move_by(1);
+                self.app.mode = Mode::Picker(pk);
+                true
+            }
+            (MouseEventKind::ScrollUp, Mode::Picker(mut pk)) => {
+                pk.move_by(-1);
+                self.app.mode = Mode::Picker(pk);
+                true
+            }
+            (MouseEventKind::Down(MouseButton::Left), Mode::Picker(mut pk)) => {
+                if let Some(idx) = hit_row {
+                    pk.cursor = idx;
+                    self.picker_key(pk, KeyEvent::from(KeyCode::Enter), false);
+                    return true;
+                }
+                if !outside {
+                    self.app.mode = Mode::Picker(pk);
+                }
+                true
+            }
+            (MouseEventKind::Down(MouseButton::Left), Mode::Help) => {
+                if !outside {
+                    self.app.mode = Mode::Help;
+                }
+                true
+            }
+            (_, mode) => {
+                self.app.mode = mode;
+                false
+            }
+        }
+    }
+
+    fn status_click(&mut self, action: StatusAction) {
+        match action {
+            StatusAction::Switcher => self.act(Action::Switcher),
+            StatusAction::Comment => self.act(Action::Comment),
+            StatusAction::AuthorFilter => self.act(Action::Authors),
+            StatusAction::SendReview => self.act(Action::Send),
+            StatusAction::PickAgent => self.act(Action::PickAgent),
+            StatusAction::Mode => self.act(Action::Compare),
+            StatusAction::Layout => self.act(Action::Layout),
+            StatusAction::Wrap => self.act(Action::Wrap),
+            StatusAction::Sidebar => self.act(Action::Sidebar),
+            StatusAction::Help => self.act(Action::Help),
+        }
+    }
+
+    fn click_diff(&mut self, column: u16, row: u16, rows: u16) {
+        let areas = self.app.areas;
+        self.app.focus = Focus::Diff;
+        self.app.end_visual();
+        let y = row - areas.diff.y;
+        let on_review_check = column >= areas.diff.right().saturating_sub(5);
+        let pinned = self
+            .app
+            .pinned_header()
+            .filter(|_| u32::from(y) < self.app.header_rows());
+        if let Some(file) = pinned {
+            if on_review_check {
+                self.app.toggle_reviewed_file(file);
+            } else {
+                self.app.toggle_fold(file);
+            }
+            return;
+        }
+        let line = self.app.line_at(self.app.global_top() + u32::from(y));
+        if let Line::Header { file, .. } = line {
+            if on_review_check {
+                self.app.toggle_reviewed_file(file);
+            } else {
+                self.app.toggle_fold(file);
+            }
+            return;
+        }
+        self.app.cursor_row = y;
+        self.app.clamp_cursor(rows);
+        let rel_x = column.saturating_sub(areas.diff.x);
+        if let Line::Body {
+            file,
+            row: row_idx,
+            sub,
+        } = line
+        {
+            if self.app.expand_at(file, row_idx) {
+                return;
+            }
+            let (layout, nw, on_card) = self
+                .app
+                .stream
+                .as_ref()
+                .and_then(|s| s.files.get(file))
+                .map_or((crate::plan::Layout::Unified, 4, false), |f| {
+                    let r = u32::try_from(row_idx).unwrap_or(u32::MAX);
+                    let card = f.cards.iter().any(|p| p.row == r && sub >= p.start);
+                    (f.layout(), f.number_width(), card)
+                });
+            if on_card {
+                if let Some(card) = self.app.cursor_card() {
+                    self.app.edit_card(card);
+                }
+                return;
+            }
+            let on_gutter = match layout {
+                crate::plan::Layout::Unified => {
+                    rel_x < crate::app::unified_numbers_width(areas.diff.width, nw) + 2
+                }
+                crate::plan::Layout::Split => {
+                    let mid = areas.diff.width.saturating_sub(1) / 2;
+                    let left_side = rel_x < mid;
+                    self.app.cursor_old = left_side;
+                    if left_side {
+                        rel_x < nw + 3
+                    } else {
+                        rel_x.saturating_sub(mid + 1) < nw + 3
+                    }
+                }
+            };
+            if on_gutter {
+                self.app.pending_gutter_comment = true;
+            }
+        } else if let Line::Cards { .. } = line
+            && let Some(card) = self.app.cursor_card()
+        {
+            self.app.edit_card(card);
+        }
+    }
+
+    /// The sidebar row at screen row `y`, below the sidebar's branch header.
     pub(super) fn row_at(&self, y: u16) -> Option<usize> {
-        let area = self.app.areas.files;
-        let rows = usize::from(area.height.saturating_sub(1));
+        self.row_at_in(self.app.areas.files, false, y)
+    }
+
+    fn row_at_in(
+        &self,
+        area: ratatui::layout::Rect,
+        has_bottom_rule: bool,
+        y: u16,
+    ) -> Option<usize> {
+        let head_rows = u16::try_from(self.app.header_rows()).unwrap_or(1);
+        let bottom = u16::from(has_bottom_rule);
+        let list_h = area.height.saturating_sub(head_rows + bottom);
+        let rows = usize::from(list_h);
         let start = self.app.sidebar.list_start(rows);
-        let slot = usize::from(y.checked_sub(area.y + 1)?);
-        let row = start + slot;
-        (row < self.app.sidebar.rows().len()).then_some(row)
+        let slot = usize::from(y.checked_sub(area.y + head_rows)?);
+        (slot < rows && start + slot < self.app.sidebar.rows().len()).then_some(start + slot)
     }
 
     /// Collapses the selected directory, or moves to the one holding the

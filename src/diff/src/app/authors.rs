@@ -104,13 +104,20 @@ impl App {
     }
 
     /// What a file header adds after the path: a mode change, and who
-    /// wrote the file, as `by fix, pi lead`.
+    /// wrote the file (capped to two names plus `+N` for the rest).
     pub(crate) fn header_note(&self, change: &FileChange) -> Option<String> {
+        const MAX_AUTHORS: usize = 2;
         let authors = self.authors_of(&change.path).map(|a| {
             if a.is_empty() {
                 "by unknown".to_owned()
-            } else {
+            } else if a.len() <= MAX_AUTHORS {
                 format!("by {}", a.join(", "))
+            } else {
+                format!(
+                    "by {} +{}",
+                    a[..MAX_AUTHORS].join(", "),
+                    a.len() - MAX_AUTHORS
+                )
             }
         });
         let parts: Vec<String> = change.mode_note().into_iter().chain(authors).collect();
@@ -306,5 +313,12 @@ mod tests {
             ..attribution
         }));
         assert_eq!(shown(&app), ["a.rs"], "attribution changes only what shows");
+        app.set_attribution(Some(Attribution {
+            worktree: PathBuf::from("/r"),
+            authors: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+            files: HashMap::from([("a.rs".into(), vec![0, 1, 2, 3])]),
+            problems: Vec::new(),
+        }));
+        assert_eq!(note(&app, "a.rs").as_deref(), Some("by a, b +2"));
     }
 }

@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 
 use super::{cells, fill, put, worker_color};
 use crate::agents::Status;
-use crate::app::{App, Standing};
+use crate::app::{App, Hits, Standing};
 use crate::switcher::Switcher;
 use crate::theme::Palette;
 
@@ -171,7 +171,13 @@ impl Columns {
     clippy::too_many_lines,
     reason = "one region drawn top to bottom, in cell coordinates"
 )]
-pub(super) fn draw_switcher(buf: &mut Buffer, app: &App, sw: &Switcher, area: Rect) {
+pub(super) fn draw_switcher(
+    buf: &mut Buffer,
+    app: &App,
+    sw: &Switcher,
+    area: Rect,
+    hits: &mut Hits,
+) {
     let p = &app.palette;
     let now = std::time::SystemTime::now();
     // Widths come from every worktree, so filtering keeps the table still.
@@ -190,6 +196,7 @@ pub(super) fn draw_switcher(buf: &mut Buffer, app: &App, sw: &Switcher, area: Re
         w,
         h + 2,
     );
+    hits.overlay_outer = Some(outer);
     let bg = p.panel;
     fill(buf, outer, Style::new().bg(bg).fg(p.fg));
     super::overlay::border(buf, outer, Style::new().bg(bg).fg(p.rule));
@@ -212,11 +219,19 @@ pub(super) fn draw_switcher(buf: &mut Buffer, app: &App, sw: &Switcher, area: Re
         .enumerate()
     {
         let y = r.y + 2 + u16::try_from(slot).unwrap_or(0);
+        let row_rect = Rect::new(r.x, y, r.width, 1);
+        hits.overlay_rows.push((row_rect, i));
         let wt = &app.repo.worktrees[m.worktree];
         let row = &all[m.worktree].1;
-        let row_bg = if i == sw.cursor { p.selection } else { bg };
+        let row_bg = if i == sw.cursor {
+            p.selection
+        } else if app.hovered(row_rect) {
+            p.header_bg
+        } else {
+            bg
+        };
         let style = Style::new().bg(row_bg);
-        fill(buf, Rect::new(r.x, y, r.width, 1), style);
+        fill(buf, row_rect, style);
         if m.worktree == app.current {
             put(buf, r.x, y, "▌", 1, style.fg(p.accent));
         }
@@ -485,7 +500,7 @@ mod tests {
         let sw = Switcher::new(&app);
         let area = Rect::new(0, 0, 120, 12);
         let mut buf = Buffer::empty(area);
-        draw_switcher(&mut buf, &app, &sw, area);
+        draw_switcher(&mut buf, &app, &sw, area, &mut Hits::default());
         let rows: Vec<String> = (0..area.height)
             .map(|y| line(&buf, y))
             .filter(|l| l.contains("file"))
