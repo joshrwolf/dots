@@ -155,6 +155,89 @@ export function formatPeerEnvelope(
   return `[Peer message from ${who} (pid ${sender.pid}, ${sender.cwd})]\n\n${text.trim()}`;
 }
 
+export type ParsedTarget =
+  | {readonly kind: 'pid'; readonly pid: number; readonly host: string}
+  | {
+      readonly kind: 'name';
+      readonly name: string;
+      readonly host?: string | undefined;
+    }
+  | {readonly kind: 'error'; readonly error: string};
+
+/**
+ * Parses a peer target from `to` (`"slug"`, `"@slug"`, `"@slug@host"`,
+ * `"slug@host"`, or numeric PID) and/or explicit `pid` and `host`.
+ */
+export function parsePeerTarget(
+  to: string | undefined,
+  pid: number | undefined,
+  explicitHost: string | undefined,
+): ParsedTarget {
+  const hostArg = explicitHost?.trim() || undefined;
+  if (pid !== undefined && to === undefined) {
+    return {kind: 'pid', pid, host: hostArg ?? 'local'};
+  }
+  const raw = (to ?? '').trim();
+  if (!raw) {
+    return {kind: 'error', error: 'specify either "to" (peer name) or "pid"'};
+  }
+  const stripped = raw.startsWith('@') ? raw.slice(1) : raw;
+  const at = stripped.indexOf('@');
+  let namePart = stripped;
+  let inlineHost: string | undefined;
+  if (at >= 0) {
+    namePart = stripped.slice(0, at).trim();
+    inlineHost = stripped.slice(at + 1).trim();
+    if (!namePart || !inlineHost || inlineHost.includes('@')) {
+      return {
+        kind: 'error',
+        error: `invalid peer address "${raw}"; use "name" or "name@host"`,
+      };
+    }
+    if (hostArg && hostArg !== inlineHost) {
+      return {
+        kind: 'error',
+        error: `conflicting hosts "${inlineHost}" in "${raw}" and host="${hostArg}"`,
+      };
+    }
+  }
+  const host = inlineHost ?? hostArg;
+  if (/^\d+$/.test(namePart)) {
+    const parsedPid = Number(namePart);
+    if (parsedPid < 1) {
+      return {kind: 'error', error: `invalid pid "${namePart}"`};
+    }
+    return {kind: 'pid', pid: parsedPid, host: host ?? 'local'};
+  }
+  return {
+    kind: 'name',
+    name: namePart.toLowerCase(),
+    ...(host === undefined ? {} : {host}),
+  };
+}
+
+export type NameResolution =
+  | {readonly kind: 'found'; readonly peer: PeerInfo}
+  | {readonly kind: 'ambiguous'; readonly matches: readonly PeerInfo[]}
+  | {readonly kind: 'missing'};
+
+/** Resolves a peer name against non-self peers by `sessionName` or `rexWindow`. */
+export function resolvePeerName(
+  peers: readonly PeerInfo[],
+  name: string,
+): NameResolution {
+  const target = name.toLowerCase();
+  const matches = peers.filter(
+    p =>
+      !p.self &&
+      (p.sessionName?.toLowerCase() === target ||
+        p.rexWindow?.toLowerCase() === target),
+  );
+  if (matches.length === 1) return {kind: 'found', peer: matches[0]!};
+  if (matches.length > 1) return {kind: 'ambiguous', matches};
+  return {kind: 'missing'};
+}
+
 /** Formats the peer list into a compact, scannable report for the model. */
 export function formatPeerList(
   peers: readonly PeerInfo[],

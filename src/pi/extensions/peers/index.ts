@@ -11,7 +11,9 @@ import {
   formatPeerList,
   parseDeliverReply,
   parseDotsPeersReply,
+  parsePeerTarget,
   parseRexHosts,
+  resolvePeerName,
   type PeerInfo,
   type UnreachableHost,
 } from './model.ts';
@@ -221,6 +223,77 @@ export async function listAllPeers(
   return {peers, unreachable};
 }
 
+/**
+ * Resolves a peer target (`to` name/slug or `pid`) into an exact `{ host, pid }`.
+ * When `host` is omitted for a name, checks local peers first for instant
+ * resolution before fanning out to remote Rex hosts.
+ */
+export async function resolvePeerTarget(
+  deps: PeerDeps,
+  args: {
+    readonly to?: string | undefined;
+    readonly pid?: number | undefined;
+    readonly host?: string | undefined;
+  },
+): Promise<
+  | {ok: true; host: string; pid: number; label?: string | undefined}
+  | {ok: false; error: string}
+> {
+  const parsed = parsePeerTarget(args.to, args.pid, args.host);
+  if (parsed.kind === 'error') return {ok: false, error: parsed.error};
+  if (parsed.kind === 'pid') {
+    return {ok: true, host: parsed.host, pid: parsed.pid};
+  }
+
+  // Fast path: check local first when no remote host was specified.
+  if (!parsed.host || parsed.host === 'local') {
+    const local = await listAllPeers(deps, 'local');
+    const localRes = resolvePeerName(local.peers, parsed.name);
+    if (localRes.kind === 'found') {
+      return {
+        ok: true,
+        host: localRes.peer.host,
+        pid: localRes.peer.pid,
+        label: localRes.peer.sessionName ?? localRes.peer.rexWindow,
+      };
+    }
+    if (localRes.kind === 'ambiguous') {
+      return {
+        ok: false,
+        error: `Multiple local peers match "${parsed.name}". Specify host and pid:\n${formatPeerList(localRes.matches, [])}`,
+      };
+    }
+    if (parsed.host === 'local') {
+      return {
+        ok: false,
+        error: `No local peer named "${parsed.name}". Live local peers:\n${formatPeerList(local.peers, [])}`,
+      };
+    }
+  }
+
+  // Query target remote host, or all hosts when host was omitted and not found locally.
+  const all = await listAllPeers(deps, parsed.host);
+  const res = resolvePeerName(all.peers, parsed.name);
+  if (res.kind === 'found') {
+    return {
+      ok: true,
+      host: res.peer.host,
+      pid: res.peer.pid,
+      label: res.peer.sessionName ?? res.peer.rexWindow,
+    };
+  }
+  if (res.kind === 'ambiguous') {
+    return {
+      ok: false,
+      error: `Multiple peers match "${parsed.name}". Specify host and pid (or name@host):\n${formatPeerList(res.matches, all.unreachable)}`,
+    };
+  }
+  return {
+    ok: false,
+    error: `No peer named "${parsed.name}"${parsed.host ? ` on ${parsed.host}` : ''}. Live peers:\n${formatPeerList(all.peers, all.unreachable)}`,
+  };
+}
+
 /** Delivers a message to a local or remote peer session. */
 export async function sendToPeer(
   deps: PeerDeps,
@@ -292,25 +365,41 @@ export default function peersExtension(
     name: 'peer_send',
     label: 'Send Peer Message',
     description:
-      'Send a message to another live interactive Pi session (local or on a remote Rex host) identified by host and pid from peer_list. Starts a turn if idle or queues as a follow-up if busy.',
+      'Send a message to another live interactive Pi session (local or on a remote Rex host) by its auto-generated name ("auth-retry-fix", "@auth-retry-fix", "auth-retry-fix@linux-pet") or by host and pid from peer_list. Starts a turn if idle or queues as a follow-up if busy.',
     parameters: Type.Object({
+      to: Type.Optional(
+        Type.String({
+          description:
+            'Target peer name/slug (e.g. "auth-retry-fix", "@auth-retry-fix", or "auth-retry-fix@linux-pet") or numeric PID.',
+        }),
+      ),
       host: Type.Optional(
         Type.String({
           description:
-            'Target host from peer_list ("local" or a Rex host label). Defaults to "local".',
+            'Optional target host ("local" or a Rex host label). Overrides default local scope when using pid or bare name.',
         }),
       ),
-      pid: Type.Integer({
-        minimum: 1,
-        description: 'Target peer PID from peer_list.',
-      }),
+      pid: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          description:
+            'Exact target peer PID from peer_list (alternative to "to", or to disambiguate).',
+        }),
+      ),
       text: Type.String({
         minLength: 1,
         description: 'Message text to deliver to the peer session.',
       }),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const host = params.host?.trim() || 'local';
+      const target = await resolvePeerTarget(deps, {
+        to: params.to,
+        pid: params.pid,
+        host: params.host,
+      });
+      if (!target.ok) {
+        throw new Error(target.error);
+      }
       const envelope = formatPeerEnvelope(
         {
           host: deps.hostname,
@@ -320,20 +409,32 @@ export default function peersExtension(
         },
         params.text,
       );
-      const result = await sendToPeer(deps, {host, pid: params.pid}, envelope);
+      const result = await sendToPeer(
+        deps,
+        {host: target.host, pid: target.pid},
+        envelope,
+      );
       if (!result.ok) {
         throw new Error(
-          `Failed to deliver to ${host} pid:${params.pid}: ${result.error}`,
+          `Failed to deliver to ${target.host} pid:${target.pid}: ${result.error}`,
         );
       }
+      const display = target.label
+        ? `${target.label} (${target.host} pid:${target.pid})`
+        : `${target.host} pid:${target.pid}`;
       return {
         content: [
           {
             type: 'text',
-            text: `Delivered to ${host} pid:${params.pid} (${result.state}).`,
+            text: `Delivered to ${display} (${result.state}).`,
           },
         ],
-        details: {host, pid: params.pid, state: result.state},
+        details: {
+          host: target.host,
+          pid: target.pid,
+          label: target.label,
+          state: result.state,
+        },
       };
     },
   });

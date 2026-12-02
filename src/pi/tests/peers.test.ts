@@ -8,6 +8,7 @@ import peersExtension, {
   deliverLocalSocket,
   listAllPeers,
   readLocalPeers,
+  resolvePeerTarget,
   sendToPeer,
   type PeerDeps,
 } from '../extensions/peers/index.ts';
@@ -16,7 +17,9 @@ import {
   formatPeerList,
   parseDeliverReply,
   parseDotsPeersReply,
+  parsePeerTarget,
   parseRexHosts,
+  resolvePeerName,
 } from '../extensions/peers/model.ts';
 
 test('parseRexHosts deduplicates endpoints and prefers the shorter human label', () => {
@@ -252,6 +255,110 @@ test('sendToPeer rejects self and routes local vs remote deliveries', async () =
       JSON.stringify({pid: 55, text: 'hi remote'}),
     ],
   ]);
+});
+
+test('parsePeerTarget and resolvePeerName handle @name, @name@host, pids, and ambiguity', () => {
+  assert.deepEqual(parsePeerTarget('@auth-retry', undefined, undefined), {
+    kind: 'name',
+    name: 'auth-retry',
+  });
+  assert.deepEqual(
+    parsePeerTarget('@auth-retry@linux-pet', undefined, undefined),
+    {kind: 'name', name: 'auth-retry', host: 'linux-pet'},
+  );
+  assert.deepEqual(parsePeerTarget('42', undefined, 'linux-pet'), {
+    kind: 'pid',
+    pid: 42,
+    host: 'linux-pet',
+  });
+  assert.equal(
+    parsePeerTarget('auth@a', undefined, 'b').kind,
+    'error',
+    'conflicting hosts rejected',
+  );
+  assert.equal(parsePeerTarget(undefined, undefined, undefined).kind, 'error');
+
+  const peers = [
+    {host: 'local', pid: 1, sessionName: 'me', cwd: '/a', self: true},
+    {host: 'local', pid: 2, sessionName: 'auth-retry', cwd: '/b'},
+    {host: 'linux-pet', pid: 3, sessionName: 'auth-retry', cwd: '/c'},
+    {host: 'linux-pet', pid: 4, rexWindow: 'helm-values', cwd: '/d'},
+  ];
+  assert.equal(resolvePeerName(peers, 'me').kind, 'missing');
+  assert.equal(resolvePeerName(peers, 'auth-retry').kind, 'ambiguous');
+  const found = resolvePeerName(peers, 'helm-values');
+  assert.equal(found.kind, 'found');
+  if (found.kind === 'found') assert.equal(found.peer.pid, 4);
+});
+
+test('resolvePeerTarget checks local fast-path first, then remote, and fails closed on ambiguity', async () => {
+  let hostsQueried = 0;
+  const deps: PeerDeps = {
+    env: {REX_BLOCK: 'block:b1'},
+    selfPid: 10,
+    hostname: 'macbook',
+    deliverLocal: async () => ({ok: true, state: 'started'}),
+    alive: () => true,
+    run: async (_file, args) => {
+      if (args[0] === 'do' && args[1] === 'dots_peers') {
+        return JSON.stringify({
+          peers: [
+            {pid: 10, cwd: '/dots', sessionName: 'me'},
+            {pid: 20, cwd: '/mono', sessionName: 'local-task'},
+          ],
+        });
+      }
+      if (args[0] === 'hosts' && args[1] === 'list') {
+        hostsQueried++;
+        return JSON.stringify({
+          hosts: [
+            {host: {label: 'linux-pet', endpoints: ['https://linux.ts.net']}},
+          ],
+        });
+      }
+      if (args.includes('linux-pet')) {
+        return JSON.stringify({
+          peers: [{pid: 55, cwd: '/mono', sessionName: 'remote-task'}],
+        });
+      }
+      throw new Error('unexpected');
+    },
+  };
+
+  // Local hit never queries remote hosts.
+  const localHit = await resolvePeerTarget(deps, {to: '@local-task'});
+  assert.deepEqual(localHit, {
+    ok: true,
+    host: 'local',
+    pid: 20,
+    label: 'local-task',
+  });
+  assert.equal(hostsQueried, 0);
+
+  // Remote hit via @name@host.
+  const remoteExplicit = await resolvePeerTarget(deps, {
+    to: '@remote-task@linux-pet',
+  });
+  assert.deepEqual(remoteExplicit, {
+    ok: true,
+    host: 'linux-pet',
+    pid: 55,
+    label: 'remote-task',
+  });
+
+  // Bare name not found locally falls through to remote hosts.
+  const remoteFallback = await resolvePeerTarget(deps, {to: 'remote-task'});
+  assert.deepEqual(remoteFallback, {
+    ok: true,
+    host: 'linux-pet',
+    pid: 55,
+    label: 'remote-task',
+  });
+
+  // Missing name fails closed with live peer list.
+  const miss = await resolvePeerTarget(deps, {to: 'nonexistent'});
+  assert.equal(miss.ok, false);
+  if (!miss.ok) assert.match(miss.error, /local-task/);
 });
 
 test('extension registers peer_list and peer_send tools', () => {
