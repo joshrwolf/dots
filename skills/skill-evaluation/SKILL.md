@@ -1,6 +1,6 @@
 ---
 name: skill-evaluation
-description: Lint, ablate, and evaluate Agent Skills using dots static checks and Promptfoo with headless Pi. Use when auditing skill quality, verifying a skill edit, or testing whether a skill beats a no-skill baseline. Do not use for ordinary unit tests or one-off manual code reviews.
+description: Lint, ablate, and audit Agent Skills using dots static checks, Promptfoo with headless Pi, papercuts, and Pi session logs. Use when auditing skill quality or usage, running a periodic skill checkup, verifying a skill edit, or testing whether a skill beats a no-skill baseline. Do not use for ordinary unit tests or one-off manual code reviews.
 ---
 
 # Skill evaluation
@@ -63,7 +63,30 @@ dots papercut list
 ```
 
 Turn recurring papercuts into concrete eval cases; fix the underlying CLI or
-tool first when the tool's shape is the root cause.
+tool first when the tool's shape is the root cause, then close fixed entries
+with `dots papercut resolve <id> --note "..."`.
+
+## 5. Periodic checkup (usage, error rates, and drift)
+
+Run this every few weeks (locally and on any remote Rex hosts) to verify that
+skill changes actually improved real sessions:
+
+1. **Papercuts:** Run `dots papercut list` on each host and group by `skill`/`tool`.
+2. **Installed-catalog drift:** Compare `ls ~/.local/share/dots/skills/` on each
+   host against tracked `skills/` and `private/skills/` to catch unmanaged or
+   auto-installed skills.
+3. **Pi session audit (`~/.pi/agent/sessions/**/*.jsonl`, last 14–30 days):**
+   Inspect JSONL tool calls and results with `node` (never commit captures) to
+   measure:
+   - **Skill invocations:** direct `read` of `SKILL.md` and `worker_spawn`
+     `skills: [...]` preloads — flag zero-use skills or reflexive preloads.
+   - **Co-loading:** verify companion skills load together when expected (e.g.
+     environment-specific shipping context alongside `ship-it`).
+   - **Tool-error rate per skill:** count `isError: true` tool results in
+     sessions that loaded each skill; inspect the actual error strings to fix
+     CLI/environment root causes before adding prose.
+4. **Re-lint any edits:** Re-run `dots skills lint` and
+   `node evals/skills/lint-all.mjs <changed-skills>` before committing.
 
 ## Error recovery
 
