@@ -365,7 +365,7 @@ export default function peersExtension(
     name: 'peer_send',
     label: 'Send Peer Message',
     description:
-      'Send a message to another live interactive Pi session (local or on a remote Rex host) by its auto-generated name ("auth-retry-fix", "@auth-retry-fix", "auth-retry-fix@linux-pet") or by host and pid from peer_list. Starts a turn if idle or queues as a follow-up if busy.',
+      'Send an agent-to-agent message to another live interactive Pi session (local or on a remote Rex host) by its auto-generated name ("auth-retry-fix", "@auth-retry-fix", "auth-retry-fix@linux-pet") or by host and pid from peer_list. Starts a turn if idle or queues as a follow-up if busy. Write terse, high-signal technical messages: state facts, questions, or requests directly; omit greetings, pleasantries, and ack-only replies.',
     parameters: Type.Object({
       to: Type.Optional(
         Type.String({

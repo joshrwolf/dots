@@ -118,7 +118,7 @@ test('formatPeerList and formatPeerEnvelope produce readable summaries and prove
       {host: 'macbook', pid: 100, sessionName: 'lead', cwd: '/dev/dots'},
       '  check the test output  ',
     ),
-    '[Peer message from macbook/lead (pid 100, /dev/dots)]\n\ncheck the test output',
+    '[Peer message from macbook/lead (pid 100, /dev/dots) — agent-to-agent: reply via peer_send only if needed; no acks or pleasantries]\n\ncheck the test output',
   );
 });
 

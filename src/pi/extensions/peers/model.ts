@@ -152,7 +152,7 @@ export function formatPeerEnvelope(
   const who = sender.sessionName
     ? `${sender.host}/${sender.sessionName}`
     : sender.host;
-  return `[Peer message from ${who} (pid ${sender.pid}, ${sender.cwd})]\n\n${text.trim()}`;
+  return `[Peer message from ${who} (pid ${sender.pid}, ${sender.cwd}) — agent-to-agent: reply via peer_send only if needed; no acks or pleasantries]\n\n${text.trim()}`;
 }
 
 export type ParsedTarget =
