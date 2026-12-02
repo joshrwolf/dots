@@ -1,5 +1,8 @@
 [tasks."skills-check"]
-run = 'cargo run --locked --quiet -p dots-cli -- skills check --output "$MISE_MONOREPO_ROOT/skills/dots"'
+run = [
+  'cargo run --locked --quiet -p dots-cli -- skills check --output "$MISE_MONOREPO_ROOT/skills/dots"',
+  'cargo run --locked --quiet -p dots-cli -- skills lint "$MISE_MONOREPO_ROOT/skills"',
+]
 
 [tasks."test-cli"]
 description = "Prepare the candidate dots executable for cross-package tests, without installation"

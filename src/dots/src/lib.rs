@@ -13,6 +13,7 @@ mod project_share;
 mod render;
 mod share;
 mod skills;
+mod skills_lint;
 mod stream;
 mod substrate;
 mod sync;
@@ -193,6 +194,9 @@ fn dispatch(environment: &Environment<'_>, cli: Cli, out: &mut dyn Write) -> Res
         Command::Skills {
             command: SkillCommand::Check { output },
         } => skills::check(&output),
+        Command::Skills {
+            command: SkillCommand::Lint { paths, strict },
+        } => skills_lint::run(&paths, strict, cli.json),
         Command::Github {
             repo,
             no_cache,

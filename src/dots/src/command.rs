@@ -952,6 +952,15 @@ pub(crate) enum SkillCommand {
         #[arg(long, value_name = "DIRECTORY")]
         output: PathBuf,
     },
+    /// Lint Agent Skills (`SKILL.md`) for spec compliance, links, overlap, and `dots` CLI drift
+    Lint {
+        /// Skill directories or parent directories containing skills
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        /// Fail on warnings as well as errors
+        #[arg(long)]
+        strict: bool,
+    },
 }
 
 fn positive(value: &str) -> Result<usize, String> {

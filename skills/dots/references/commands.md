@@ -3069,6 +3069,7 @@ Commands:
   render    Print the generated skill or its command reference to stdout
   generate  Write SKILL.md and its command reference to an explicit directory
   check     Verify generated skill files without changing them
+  lint      Lint Agent Skills (`SKILL.md`) for spec compliance, links, overlap, and `dots` CLI drift
 
 Options:
       --json
@@ -3136,6 +3137,31 @@ Options:
 
       --output <DIRECTORY>
 
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+  -h, --help
+          Print help
+```
+
+## dots skills lint
+
+```text
+Lint Agent Skills (`SKILL.md`) for spec compliance, links, overlap, and `dots` CLI drift
+
+Usage: dots skills lint [OPTIONS] <PATH>...
+
+Arguments:
+  <PATH>...
+          Skill directories or parent directories containing skills
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --strict
+          Fail on warnings as well as errors
 
       --directory <PATH>
           Working directory for commands that use checkout context
