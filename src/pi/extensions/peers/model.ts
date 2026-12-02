@@ -146,13 +146,18 @@ export function formatPeerEnvelope(
     readonly pid: number;
     readonly sessionName?: string | undefined;
     readonly cwd: string;
+    readonly sameHost?: boolean | undefined;
   },
   text: string,
 ): string {
+  const hostLabel = sender.sameHost ? 'local' : sender.host;
   const who = sender.sessionName
-    ? `${sender.host}/${sender.sessionName}`
-    : sender.host;
-  return `[Peer message from ${who} (pid ${sender.pid}, ${sender.cwd}) — agent-to-agent: reply via peer_send only if needed; no acks or pleasantries]\n\n${text.trim()}`;
+    ? `${hostLabel}/${sender.sessionName}`
+    : hostLabel;
+  const replyHint = sender.sameHost
+    ? `reply directly with peer_send(host="local", pid=${sender.pid}) if needed, no peer_list needed`
+    : 'reply via peer_send only if needed';
+  return `[Peer message from ${who} (pid ${sender.pid}, ${sender.cwd}) — agent-to-agent: ${replyHint}; no acks or pleasantries]\n\n${text.trim()}`;
 }
 
 export type ParsedTarget =

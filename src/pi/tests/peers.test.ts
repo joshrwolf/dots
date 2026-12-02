@@ -115,10 +115,23 @@ test('formatPeerList and formatPeerEnvelope produce readable summaries and prove
 
   assert.equal(
     formatPeerEnvelope(
-      {host: 'macbook', pid: 100, sessionName: 'lead', cwd: '/dev/dots'},
+      {
+        host: 'macbook',
+        pid: 100,
+        sessionName: 'lead',
+        cwd: '/dev/dots',
+        sameHost: true,
+      },
       '  check the test output  ',
     ),
-    '[Peer message from macbook/lead (pid 100, /dev/dots) — agent-to-agent: reply via peer_send only if needed; no acks or pleasantries]\n\ncheck the test output',
+    '[Peer message from local/lead (pid 100, /dev/dots) — agent-to-agent: reply directly with peer_send(host="local", pid=100) if needed, no peer_list needed; no acks or pleasantries]\n\ncheck the test output',
+  );
+  assert.equal(
+    formatPeerEnvelope(
+      {host: 'macbook', pid: 100, sessionName: 'lead', cwd: '/dev/dots'},
+      'check remote',
+    ),
+    '[Peer message from macbook/lead (pid 100, /dev/dots) — agent-to-agent: reply via peer_send only if needed; no acks or pleasantries]\n\ncheck remote',
   );
 });
 

@@ -406,6 +406,7 @@ export default function peersExtension(
           pid: deps.selfPid,
           sessionName: pi.getSessionName(),
           cwd: ctx.sessionManager.getCwd(),
+          sameHost: target.host === 'local',
         },
         params.text,
       );
