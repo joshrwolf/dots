@@ -467,15 +467,15 @@ pub(crate) fn identities(known: &BTreeMap<ProjectId, String>) -> String {
 /// (local, shared) keys.
 pub(crate) fn shared_bindings() -> Result<Vec<(String, String)>> {
     let path = crate::project::data_root()?.join("memory").join(BINDINGS);
-    Ok(optional_json::<Bindings>(&path, MAX_CONTROL_BYTES)?
-        .map(|bindings| {
+    Ok(
+        optional_json::<Bindings>(&path, MAX_CONTROL_BYTES)?.map_or_default(|bindings| {
             bindings
                 .projects
                 .into_iter()
                 .map(|(local, shared)| (local, shared.as_str().to_owned()))
                 .collect()
-        })
-        .unwrap_or_default())
+        }),
+    )
 }
 
 fn bindings(store: &Store, id: &StoreId) -> Result<Bindings> {

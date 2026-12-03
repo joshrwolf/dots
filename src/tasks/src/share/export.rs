@@ -144,10 +144,7 @@ fn export_tree(
         return Ok(TreeOutcome::Unchanged);
     }
     let manifest_blob = encode(&built.manifest)?;
-    let known = confirmed
-        .as_ref()
-        .map(Manifest::references)
-        .unwrap_or_default();
+    let known = confirmed.as_ref().map_or_default(Manifest::references);
     let mut new_blobs = vec![manifest_blob.clone()];
     for hash in built.manifest.references() {
         if known.contains(&hash) {
@@ -381,9 +378,7 @@ fn build(
         );
         outputs.insert(slug.clone(), add(encode(&record)?));
     }
-    let mut segments = latest
-        .map(|latest| latest.segments.clone())
-        .unwrap_or_default();
+    let mut segments = latest.map_or_default(|latest| latest.segments.clone());
     if !fresh.is_empty() {
         let mut current = match segments.last() {
             Some(hash) => {

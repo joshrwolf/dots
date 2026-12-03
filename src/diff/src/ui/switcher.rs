@@ -86,8 +86,7 @@ impl Row {
             files,
             age: app
                 .changed_at(worktree)
-                .map(|t| crate::switcher::age(t, now))
-                .unwrap_or_default(),
+                .map_or_default(|t| crate::switcher::age(t, now)),
         }
     }
 }

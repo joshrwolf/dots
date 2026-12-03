@@ -355,9 +355,8 @@ fn apply(
         }
     }
 
-    let seen: BTreeSet<Hash> = previous
-        .map(|previous| previous.segments.iter().copied().collect())
-        .unwrap_or_default();
+    let seen: BTreeSet<Hash> =
+        previous.map_or_default(|previous| previous.segments.iter().copied().collect());
     for hash in manifest.segments.iter().filter(|hash| !seen.contains(hash)) {
         let segment: Segment = decode(&blob(hash)?, "event segment")?;
         for event in segment.events {

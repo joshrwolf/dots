@@ -291,8 +291,7 @@ impl Store {
         let sharing = self.sharing()?;
         let machine = sharing
             .as_ref()
-            .map(|sharing| sharing.machine.clone())
-            .unwrap_or_default();
+            .map_or_default(|sharing| sharing.machine.clone());
         let home = self.connection.query_row(
             "SELECT COUNT(*) FROM shared_trees WHERE home=?1",
             [&machine],
@@ -510,9 +509,8 @@ pub fn take(
             import::import(store, context, now)?;
             let after = import::shared_row(store, root)?;
             let events = import::tree_events(store, root)?.saturating_sub(before);
-            let (home, written_at) = after
-                .map(|row| (row.home, row.written_at.unwrap_or_default()))
-                .unwrap_or_default();
+            let (home, written_at) =
+                after.map_or_default(|row| (row.home, row.written_at.unwrap_or_default()));
             Err(share(format!(
                 "{root} changed since this machine last saw it: it is now homed on {home}, written at {written_at} (Unix time), with {events} new events; review it with dots task goal show {root} or dots task show {root}, then rerun dots task share take {root} to take over this version"
             )))

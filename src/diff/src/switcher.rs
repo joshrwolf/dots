@@ -71,11 +71,7 @@ impl Switcher {
             .filter_map(|i| {
                 let branch = &app.repo.worktrees[i].branch;
                 let mut haystack = branch.clone();
-                for name in app
-                    .owners(i)
-                    .map(crate::agents::Owners::names)
-                    .unwrap_or_default()
-                {
+                for name in app.owners(i).map_or_default(crate::agents::Owners::names) {
                     haystack.push_str("  ");
                     haystack.push_str(&name);
                 }

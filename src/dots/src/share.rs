@@ -192,11 +192,7 @@ fn refused(out: &mut String, stranded: &[share::StrandedTree]) {
                 "  event {} {}{}",
                 event.task,
                 event.kind,
-                event
-                    .detail
-                    .as_deref()
-                    .map(|d| format!(": {d}"))
-                    .unwrap_or_default()
+                event.detail.as_deref().map_or_default(|d| format!(": {d}"))
             );
         }
         for id in &tree.outputs {

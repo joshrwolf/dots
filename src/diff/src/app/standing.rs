@@ -112,11 +112,7 @@ impl App {
     /// either changed.
     pub(crate) fn match_owners(&mut self) {
         let paths: Vec<_> = self.repo.worktrees.iter().map(|w| w.path.clone()).collect();
-        self.owners = self
-            .agents
-            .as_ref()
-            .map(|a| a.owners(&paths))
-            .unwrap_or_default();
+        self.owners = self.agents.as_ref().map_or_default(|a| a.owners(&paths));
     }
 
     /// The worker that owns worker `w`, if a worker does.

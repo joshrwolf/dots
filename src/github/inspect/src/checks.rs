@@ -398,14 +398,10 @@ fn project(context: Context) -> (GroupKey, String, Row) {
             check_suite,
         } => {
             let run = check_suite.and_then(|suite| suite.workflow_run);
-            let event = run
-                .as_ref()
-                .map(|run| run.event.clone())
-                .unwrap_or_default();
+            let event = run.as_ref().map_or_default(|run| run.event.clone());
             let workflow = run
                 .and_then(|run| run.workflow)
-                .map(|workflow| workflow.name)
-                .unwrap_or_default();
+                .map_or_default(|workflow| workflow.name);
             let bucket = bucket(if status == "COMPLETED" {
                 conclusion.as_deref().unwrap_or_default()
             } else {

@@ -114,8 +114,7 @@ fn compare(
     // Shared segments hold the same events; read only the others.
     let shared: BTreeSet<Hash> = remote
         .as_ref()
-        .map(|remote| remote.segments.iter().copied().collect())
-        .unwrap_or_default();
+        .map_or_default(|remote| remote.segments.iter().copied().collect());
     let mut published = BTreeSet::new();
     if let Some(remote) = &remote {
         for hash in remote

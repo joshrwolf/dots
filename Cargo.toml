@@ -20,7 +20,6 @@ members = [
 [workspace.package]
 edition = "2024"
 license = "MIT"
-publish = false
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }

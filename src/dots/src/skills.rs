@@ -91,10 +91,7 @@ fn publish(output: &Path, mode: Mode) -> Result<String> {
 /// One line per group: help carries each command's details.
 fn workflow_index(command: &Command, parent: &str, out: &mut String) {
     let path = format!("{parent} {}", command.get_name());
-    let about = command
-        .get_about()
-        .map(ToString::to_string)
-        .unwrap_or_default();
+    let about = command.get_about().map_or_default(ToString::to_string);
     let commands: Vec<_> = command
         .get_subcommands()
         .filter(|child| !child.is_hide_set())

@@ -764,8 +764,7 @@ fn text(outcome: &Outcome, now: i64) -> String {
                     reference
                         .label
                         .as_deref()
-                        .map(|label| format!("{label} "))
-                        .unwrap_or_default(),
+                        .map_or_default(|label| format!("{label} ")),
                     reference.url
                 );
             }

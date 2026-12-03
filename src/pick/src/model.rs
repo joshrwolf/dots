@@ -238,7 +238,7 @@ impl<T: Entry> Model<T> {
         entry: T,
         identities: &mut HashSet<String>,
     ) -> Result<(T, Prepared), Error> {
-        let id = entry.identity().map(Cow::into_owned).unwrap_or_default();
+        let id = entry.identity().map_or_default(Cow::into_owned);
         if id.trim().is_empty() || !identities.insert(id.clone()) {
             return Err(Error::InvalidIdentity { id });
         }

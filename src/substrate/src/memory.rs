@@ -99,9 +99,7 @@ impl Backend for MemoryBackend {
                         actual: actual.cloned(),
                     });
                 }
-                let mut carried = current
-                    .map(|stored| stored.carried.clone())
-                    .unwrap_or_default();
+                let mut carried = current.map_or_default(|stored| stored.carried.clone());
                 carried.extend(update.new_blobs.iter().map(crate::Blob::hash));
                 if !carried.contains(&update.root) {
                     return Err(invalid(
