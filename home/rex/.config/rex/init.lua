@@ -10,7 +10,3 @@ require("dots.workers").install()
 require("dots.goals").install()
 require("dots.diff").install()
 require("dots.peers").install()
-
--- Pi reports its session through the Program Resume Protocol, so a server
--- restart brings it back.
-rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })

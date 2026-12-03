@@ -26,8 +26,8 @@ a stopped machine still needs the user's go-ahead.
 
 A server restart ends every program in its sessions. Rex restores layout, IDs
 and directories, and starts again each program whose resume record a trust
-rule accepts; Pi reports its session for this, and dots' `init.lua` trusts
-`pi --session <uuid>`.
+rule accepts; Pi reports its session for this, and Rex's built-in `pi` rule
+trusts `pi --session <uuid>`.
 
 - Check that Pis are idle.
 - For each pane running Pi (`rex block ls -A --json`, then
