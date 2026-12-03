@@ -723,6 +723,7 @@ test(
       assert.ok(rec && rec.type === 'custom_message');
       assert.match(String(rec.content), /neutral fixture output/);
       assert.doesNotMatch(String(rec.content), /Cleanup evidence: TERM/);
+      assert.equal(String(rec.content).endsWith('\n'), true);
       const entry = h.session.sessionManager
         .getBranch()
         .filter(e => e.type === 'custom' && e.customType === ENTRY_TYPE)
@@ -738,6 +739,50 @@ test(
       await h.session.prompt('/jobs');
       assert.equal(h.requests.length, 3);
     } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
+  `${label}: foreground bash respects explicit cwd and rejects nonexistent cwd`,
+  {skip: !['darwin', 'linux'].includes(process.platform), timeout: 15_000},
+  async () => {
+    const h = await setup(async () => text(), true);
+    const sub = mkdtempSync(join(tmpdir(), 'dots-bash-cwd-'));
+    try {
+      const runner = h.session.extensionRunner;
+      const bashTool = runner.getToolDefinition('bash');
+      assert.ok(bashTool);
+      const ok = await bashTool.execute(
+        'fg-cwd',
+        {command: 'pwd -P', cwd: sub},
+        undefined,
+        undefined,
+        runner.createToolContext('fg-cwd', undefined),
+      );
+      assert.match(
+        JSON.stringify(ok.content),
+        new RegExp(
+          sub
+            .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            .split('/')
+            .at(-1)!,
+        ),
+      );
+      await assert.rejects(
+        () =>
+          bashTool.execute(
+            'fg-missing-cwd',
+            {command: 'pwd', cwd: join(sub, 'does-not-exist')},
+            undefined,
+            undefined,
+            runner.createToolContext('fg-missing-cwd', undefined),
+          ),
+        /Working directory does not exist/,
+      );
+    } finally {
+      rmSync(sub, {recursive: true, force: true});
       await h.close();
     }
   },

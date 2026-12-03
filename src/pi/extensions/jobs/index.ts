@@ -135,7 +135,7 @@ export default function jobs(pi: ExtensionAPI): void {
               pi.sendMessage(
                 {
                   customType: RECORD_TYPE,
-                  content: summary(job, readTailPreview(job)),
+                  content: `${summary(job, readTailPreview(job))}\n`,
                   display: true,
                   details: {id: job.id, state: job.state, job: job},
                 },
@@ -304,8 +304,13 @@ export default function jobs(pi: ExtensionAPI): void {
         args.timeout !== undefined
           ? {command: args.command, timeout: args.timeout}
           : {command: args.command};
+      const spawnHook = (sc: {
+        command: string;
+        cwd: string;
+        env: NodeJS.ProcessEnv;
+      }) => ({...sc, cwd: resolvedCwd});
       if (!owned) {
-        const stock = createBashToolDefinition(resolvedCwd);
+        const stock = createBashToolDefinition(resolvedCwd, {spawnHook});
         return stock.execute(id, bashArgs, signal, onUpdate, ctx);
       }
       const operations: BashOperations = {
@@ -319,7 +324,10 @@ export default function jobs(pi: ExtensionAPI): void {
             env: opts.env,
           }),
       };
-      const foreground = createBashToolDefinition(resolvedCwd, {operations});
+      const foreground = createBashToolDefinition(resolvedCwd, {
+        operations,
+        spawnHook,
+      });
       try {
         return await foreground.execute(id, bashArgs, signal, onUpdate, ctx);
       } catch (error) {

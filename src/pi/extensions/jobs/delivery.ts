@@ -102,7 +102,7 @@ export class CompletionDelivery {
     this.pi.sendMessage(
       {
         customType: RECORD_TYPE,
-        content: summary(job, readTailPreview(job)),
+        content: `${summary(job, readTailPreview(job))}\n`,
         display: true,
         details: {id: job.id, state: job.state, job},
       },

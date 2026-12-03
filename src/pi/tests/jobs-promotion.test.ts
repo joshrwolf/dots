@@ -117,6 +117,23 @@ test('summary omits healthy cleanup/capture boilerplate and includes elapsed tim
   const abnormalText = summary(abnormal);
   assert.match(abnormalText, /Cleanup evidence:/);
   assert.match(abnormalText, /dropped=8/);
+
+  const accepted: Job = {
+    ...healthy,
+    state: 'accepted',
+    finishedAt: null,
+    facts: emptyFacts(),
+    supervisorExit: null,
+  };
+  assert.doesNotMatch(summary(accepted), /root outcome unobserved/);
+
+  const stopped: Job = {
+    ...healthy,
+    stopIntent: 'stop',
+    facts: {...healthy.facts, root: null, reason: 'stop'},
+  };
+  assert.doesNotMatch(summary(stopped), /Cleanup evidence:/);
+  assert.match(summary(stopped), /stop intent stop/);
 });
 
 test(

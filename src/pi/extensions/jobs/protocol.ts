@@ -101,12 +101,15 @@ export function summary(job: Job, tail?: string): string {
   const outcome = root
     ? (root.error ??
       (root.signal ? `signal ${root.signal}` : `exit ${root.code}`))
-    : 'root outcome unobserved';
+    : live(job)
+      ? undefined
+      : 'root outcome unobserved';
   const elapsed =
     job.finishedAt !== null
       ? ` in ${formatElapsed(job.startedAt, job.finishedAt)}`
       : '';
-  const headerParts = [`${job.id}: ${job.state}${elapsed}`, outcome];
+  const headerParts = [`${job.id}: ${job.state}${elapsed}`];
+  if (outcome) headerParts.push(outcome);
   if (job.stopIntent) headerParts.push(`stop intent ${job.stopIntent}`);
   if (job.facts.reason && job.facts.reason !== 'root-exit')
     headerParts.push(`cleanup reason ${job.facts.reason}`);
@@ -118,8 +121,10 @@ export function summary(job: Job, tail?: string): string {
     unexpectedSupervisorExit(job) ||
     job.state === 'unknown' ||
     Boolean(job.observationLoss) ||
-    Boolean(job.stopIntent) ||
-    (Boolean(job.facts.reason) && job.facts.reason !== 'root-exit');
+    (job.facts.reason !== null &&
+      job.facts.reason !== 'root-exit' &&
+      job.facts.reason !== 'stop' &&
+      job.facts.reason !== 'owner-shutdown');
   if (abnormalCleanup) {
     lines.push(
       `Cleanup evidence: TERM ${job.facts.termSent ? 'sent' : 'unobserved'}, group KILL ${job.facts.killIntent ? 'intent recorded' : 'unobserved'}, supervisor ${job.supervisorExit?.signal ?? job.supervisorExit?.code ?? 'not observed exiting'}.`,
