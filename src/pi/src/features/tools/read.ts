@@ -69,6 +69,7 @@ interface ReadModel {
   readonly notice: string;
   readonly truncated: boolean;
   readonly image: boolean;
+  readonly imageUnsupportedByModel: string;
   readonly outcome: Outcome;
 }
 export function projectRead(frame: ToolObservation): ReadModel {
@@ -88,13 +89,16 @@ export function projectRead(frame: ToolObservation): ReadModel {
       (/\.(png|jpe?g|gif|webp|bmp)$/i.test(path) &&
         /^Read image file \[/.test(text)));
   const details = frame.slot === 'result' ? frame.details : undefined;
+  const detailRecord = record(details);
   const excerpt = readExcerpt(text, args, details);
   return {
     path,
     subject: pathLabel(path, frame.cwd),
     ...excerpt,
-    truncated: record(record(details)?.truncation)?.truncated === true,
+    truncated: record(detailRecord?.truncation)?.truncated === true,
     image,
+    imageUnsupportedByModel:
+      string(detailRecord?.imageUnsupportedByModel) ?? '',
     outcome: state,
   };
 }
@@ -122,6 +126,11 @@ class ReadView implements PresentationView<ReadModel> {
         segments.push(
           segment(state.showImages ? 'image' : 'image · preview hidden'),
         );
+        if (model.imageUnsupportedByModel)
+          notices.push({
+            text: `${model.imageUnsupportedByModel} does not support images; it saw a placeholder instead`,
+            severity: 'warning',
+          });
         // Keep image notes even when collapsed. Host still owns image blocks.
         body = new OutputView(state.text);
       } else {
@@ -190,7 +199,7 @@ class ReadView implements PresentationView<ReadModel> {
   invalidate(): void {
     this.card.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.card.render(width);
   }
 }

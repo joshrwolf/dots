@@ -55,7 +55,7 @@ export class StateGutter implements Component {
   invalidate(): void {
     this.child.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     const {glyph, tone} = activityDecoration(this.state);
     const mark =

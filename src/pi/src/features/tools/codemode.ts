@@ -282,7 +282,7 @@ class CallList implements Component {
   invalidate(): void {
     for (const child of this.children) child.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     const lines: string[] = [];
     const budget = this.expanded ? displayLimits.previewRows : 5;
@@ -539,7 +539,7 @@ class CodemodeView implements PresentationView<CodemodeModel> {
   invalidate(): void {
     this.content.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.content.render(width);
   }
 }

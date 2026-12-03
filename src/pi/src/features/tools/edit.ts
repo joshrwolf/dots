@@ -119,7 +119,7 @@ class EditView implements PresentationView<EditModel> {
   invalidate(): void {
     this.card.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.card.render(width);
   }
 }

@@ -143,7 +143,9 @@ async function setup() {
         : [
             {
               type: 'text',
-              text: summarizing ? 'fixture summary' : 'owner acknowledged results',
+              text: summarizing
+                ? 'fixture summary'
+                : 'owner acknowledged results',
             },
           ];
       const message: AssistantMessage = {
@@ -168,8 +170,9 @@ async function setup() {
         stream.push({type: 'done', reason, message});
         stream.end();
       };
-      if (summarizing) void summary.promise.then(respond);
-      else queueMicrotask(respond);
+      if (summarizing) {
+        summary.promise.then(respond, () => {});
+      } else queueMicrotask(respond);
       return stream;
     },
   });

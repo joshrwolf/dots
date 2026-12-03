@@ -241,7 +241,7 @@ export class JobsWidget implements Component {
   invalidate(): void {
     this.section.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.visible && width > 0 ? this.section.render(width) : [];
   }
 }

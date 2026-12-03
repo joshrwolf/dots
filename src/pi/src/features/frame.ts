@@ -46,10 +46,10 @@ export class FooterView implements Component {
   invalidate(): void {
     this.row.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
-    const lines = this.row.render(width);
-    lines.push(...renderStatusRow(this.statuses, width));
-    return lines;
+    const status = renderStatusRow(this.statuses, width);
+    const header = this.row.render(width);
+    return status.length ? [...header, ...status] : header;
   }
 }

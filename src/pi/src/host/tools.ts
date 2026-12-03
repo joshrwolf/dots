@@ -84,7 +84,7 @@ export function createToolRenderers<Model>(
       },
       result: {render, invalidate: () => view.invalidate()},
     };
-    function render(width: number): string[] {
+    function render(width: number): readonly string[] {
       const padding = presentation.shell === 'self' ? row.padding : 0;
       const room = width - 2 * padding;
       return room > 0

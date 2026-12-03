@@ -39,7 +39,7 @@ export function createFooter(
     invalidate() {
       view.invalidate();
     },
-    render(width: number): string[] {
+    render(width: number): readonly string[] {
       if (disposed || width <= 0) return [];
       const model = ctx.model;
       const currentSettings = getSettings();

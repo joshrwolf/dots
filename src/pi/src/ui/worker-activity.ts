@@ -64,27 +64,35 @@ export function projectWorkerActivity(
   };
 }
 
+function isWorkerActivity(value: unknown): value is WorkerActivity {
+  if (!value || typeof value !== 'object') return false;
+  if (!('state' in value) || !('label' in value) || !('assignment' in value))
+    return false;
+  const {state, label, assignment} = value;
+  const doing = 'doing' in value ? value.doing : undefined;
+  return (
+    (state === 'running' || state === 'asking' || state === 'quiet') &&
+    typeof label === 'string' &&
+    (doing === undefined || typeof doing === 'string') &&
+    typeof assignment === 'object' &&
+    assignment !== null &&
+    'project' in assignment &&
+    'id' in assignment &&
+    typeof assignment.project === 'string' &&
+    typeof assignment.id === 'string'
+  );
+}
+
 /** Treat other extensions' event payloads as external values, even on a local bus. */
 export function workerActivitySnapshot(
   data: unknown,
 ): WorkerActivitySnapshot | undefined {
   if (!data || typeof data !== 'object') return undefined;
-  const value = data as Partial<WorkerActivitySnapshot>;
-  if (!Number.isSafeInteger(value.frame) || !Array.isArray(value.workers))
+  if (!('frame' in data) || !('workers' in data)) return undefined;
+  const {frame, workers} = data;
+  if (typeof frame !== 'number' || !Number.isSafeInteger(frame))
     return undefined;
-  if (
-    !value.workers.every(
-      worker =>
-        worker &&
-        (worker.state === 'running' ||
-          worker.state === 'asking' ||
-          worker.state === 'quiet') &&
-        typeof worker.label === 'string' &&
-        (worker.doing === undefined || typeof worker.doing === 'string') &&
-        typeof worker.assignment?.project === 'string' &&
-        typeof worker.assignment.id === 'string',
-    )
-  )
+  if (!Array.isArray(workers) || !workers.every(isWorkerActivity))
     return undefined;
-  return {workers: value.workers, frame: value.frame!};
+  return {workers, frame};
 }

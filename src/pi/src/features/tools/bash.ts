@@ -28,13 +28,17 @@ interface BashModel {
   readonly command: string;
   readonly truncated: boolean;
   readonly fullOutput: string;
+  readonly fullOutputError: string;
   readonly status: string;
   readonly outcome: Outcome;
 }
 export function projectBash(frame: ToolObservation): BashModel {
   const state = outcome(frame);
   const details = frame.slot === 'result' ? record(frame.details) : undefined;
-  let truncated = record(details?.truncation)?.truncated === true;
+  const fullOutputError = string(details?.fullOutputError) ?? '';
+  let truncated =
+    record(details?.truncation)?.truncated === true ||
+    fullOutputError.length > 0;
   let fullOutput = string(details?.fullOutputPath) ?? '';
   let status =
     state.kind === 'call'
@@ -65,6 +69,7 @@ export function projectBash(frame: ToolObservation): BashModel {
     command: string(record(frame.args)?.command) ?? '…',
     truncated,
     fullOutput,
+    fullOutputError,
     status,
     outcome: state,
   };
@@ -113,6 +118,11 @@ class BashView implements PresentationView<BashModel> {
           text: `Full output: ${model.fullOutput}`,
           severity: 'warning',
         });
+      else if (model.fullOutputError)
+        notices.push({
+          text: `Could not save the full output: ${model.fullOutputError}`,
+          severity: 'warning',
+        });
       if (
         state.text.length > displayLimits.sourceCodeUnits ||
         model.command.length > displayLimits.sourceCodeUnits
@@ -145,7 +155,7 @@ class BashView implements PresentationView<BashModel> {
   invalidate(): void {
     this.card.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.card.render(width);
   }
 }

@@ -127,7 +127,7 @@ export default function register(pi: ExtensionAPI): void {
           }
         }, 1000);
         return {
-          render(width: number): string[] {
+          render(width: number): readonly string[] {
             update();
             return inspector.render(width);
           },

@@ -18,7 +18,7 @@ import {paintSurfaceLine} from './surface.ts';
  * breaks the row.
  */
 const promptMarks = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
-const renderBody = (body: Component, width: number): string[] =>
+const renderBody = (body: Component, width: number): readonly string[] =>
   body.render(width).map(line => line.replace(promptMarks, ''));
 
 export interface PanelModel {
@@ -51,7 +51,7 @@ export class Panel implements Component {
     this.footer.invalidate();
     this.model?.body.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const model = this.model;
     const theme = this.theme;
     if (!model || !theme || width <= 0) return [];
@@ -63,15 +63,14 @@ export class Panel implements Component {
     const boundary = '\x1b[0m\x1b]8;;\x07';
     // At very narrow widths, spend the cells on content rather than decoration.
     if (width < 12) {
-      this.bodyTop = this.heading.render(width).length;
+      const heading = this.heading.render(width);
+      this.bodyTop = heading.length;
       this.bodyWidth = width;
       const body = renderBody(model.body, width);
       this.bodyHeight = body.length;
-      return [
-        ...this.heading.render(width),
-        ...body,
-        ...this.footer.render(width),
-      ].map(line => paintSurfaceLine(line, width, colors));
+      return [...heading, ...body, ...this.footer.render(width)].map(line =>
+        paintSurfaceLine(line, width, colors),
+      );
     }
     const inner = width - 4;
     this.bodyTop = 1;

@@ -1613,8 +1613,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       const child = worker.process;
       if (!child) throw new Error(`${worker.id} has no active process`);
       options.onSending?.(); // register this delivery's waiter only after older transitions
-      const question =
-        options.answers === false ? undefined : worker.question;
+      const question = options.answers === false ? undefined : worker.question;
       // A relay to a blocked worker queues behind its pending question.
       const stillAsking = !question && worker.question !== undefined;
       const wasRunning = worker.state === 'running';
@@ -1952,7 +1951,10 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
       try {
         pi.appendEntry(WORKER_ENTRY, persisted(worker));
       } catch (error) {
-        console.error(`worker ${worker.id} record not saved at shutdown:`, error);
+        console.error(
+          `worker ${worker.id} record not saved at shutdown:`,
+          error,
+        );
       }
       observe(worker);
     }
@@ -2526,8 +2528,7 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
     tailLines: number,
   ): string => {
     let out = describeLine(w, now);
-    const kids =
-      owned(w) && w.process ? describeDescendants(w.id, 1, now) : [];
+    const kids = owned(w) && w.process ? describeDescendants(w.id, 1, now) : [];
     if (kids.length) out += `\n${kids.join('\n')}`;
     if (!detail && w.result)
       out += `\n  result: ${label(w.result.split('\n').find(line => line.trim()) ?? '', 120)}`;

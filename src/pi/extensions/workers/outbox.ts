@@ -285,9 +285,7 @@ export class CompletionOutbox {
    * `fresh` says whether it holds a result not already delivered on another
    * branch; replays alone are context, not a reason to start a turn.
    */
-  draft():
-    | (Delivery & {type: 'custom_message'; fresh: boolean})
-    | undefined {
+  draft(): (Delivery & {type: 'custom_message'; fresh: boolean}) | undefined {
     const items = [...this.pending.values()].filter(
       item => !this.inFlight.has(item.key),
     );

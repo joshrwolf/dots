@@ -39,17 +39,22 @@ export interface Notice {
 export class Notices implements Component {
   private theme: Theme | undefined;
   private values: readonly Notice[] = [];
+  private cache: {width: number; lines: readonly string[]} | undefined;
   update(values: readonly Notice[], theme: Theme): void {
     this.values = values;
     this.theme = theme;
+    this.cache = undefined;
   }
-  invalidate(): void {}
-  render(width: number): string[] {
+  invalidate(): void {
+    this.cache = undefined;
+  }
+  render(width: number): readonly string[] {
     const theme = this.theme;
     if (!theme || width <= 0) return [];
+    if (this.cache?.width === width) return this.cache.lines;
     const inset = width >= 20 ? '  ' : '';
     const room = width - inset.length;
-    return this.values.flatMap(notice => {
+    const lines = this.values.flatMap(notice => {
       const mark =
         room >= 8
           ? notice.severity === 'error'
@@ -67,13 +72,15 @@ export class Notices implements Component {
           ),
       );
     });
+    this.cache = {width, lines};
+    return lines;
   }
 }
 
 /** Bounded recorded output, with tail diagnostics retained when the head is cut. */
 export class OutputView implements Component {
   private readonly text: string;
-  private cache: {width: number; lines: string[]} | undefined;
+  private cache: {width: number; lines: readonly string[]} | undefined;
   constructor(text: string) {
     this.text = sourceText(
       text.length <= displayLimits.sourceCodeUnits
@@ -86,7 +93,7 @@ export class OutputView implements Component {
   invalidate(): void {
     this.cache = undefined;
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     if (this.cache?.width === width) return this.cache.lines;
     const prepared = layoutText(this.text, width, displayLimits.outputRows);
@@ -133,7 +140,7 @@ export class PreviewView implements Component {
   invalidate(): void {
     this.output.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     const lines = this.output.render(width);
     return lines.length <= this.rows

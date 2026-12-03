@@ -86,15 +86,21 @@ export function fitLabel(
 export class PriorityRow implements Component {
   private model: RowModel = {start: [], end: []};
   private theme: Theme | undefined;
+  private cache: {width: number; lines: readonly string[]} | undefined;
   update(model: RowModel, theme: Theme): void {
     this.model = model;
     this.theme = theme;
+    this.cache = undefined;
   }
-  invalidate(): void {}
+  invalidate(): void {
+    this.cache = undefined;
+  }
 
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const theme = this.theme;
     if (!theme || width <= 0) return [];
+    if (this.cache?.width === width) return this.cache.lines;
+    const totalWidth = width;
     const requestedIndent = this.model.indent;
     const indent =
       requestedIndent !== undefined && Number.isFinite(requestedIndent)
@@ -105,22 +111,23 @@ export class PriorityRow implements Component {
     const endSeparator = this.model.endSeparator ?? separator;
     const groupSeparator = this.model.groupSeparator ?? ' ';
     const groupGap = visibleWidth(groupSeparator);
-    const before = (segment: Segment, side: string) =>
+    type Side = 'start' | 'end';
+    const before = (segment: Segment, side: Side) =>
       segment.separatorBefore ?? (side === 'end' ? endSeparator : separator);
     const entries = [
-      ...this.model.start.map(segment => ({segment, side: 'start'})),
-      ...this.model.end.map(segment => ({segment, side: 'end'})),
+      ...this.model.start.map(segment => ({segment, side: 'start' as const})),
+      ...this.model.end.map(segment => ({segment, side: 'end' as const})),
     ]
       .map(entry => {
         const clean = labelText(entry.segment.text);
         const text = clean && entry.segment.badge ? ` ${clean} ` : clean;
         const natural = visibleWidth(text);
         const paddingTarget = entry.segment.padTo;
+        const requestedWidth = entry.segment.width;
         const fixed =
-          entry.segment.width !== undefined &&
-          Number.isFinite(entry.segment.width);
+          requestedWidth !== undefined && Number.isFinite(requestedWidth);
         const size = fixed
-          ? Math.min(width, Math.max(0, Math.floor(entry.segment.width!)))
+          ? Math.min(width, Math.max(0, Math.floor(requestedWidth)))
           : Math.max(
               natural,
               paddingTarget !== undefined && Number.isFinite(paddingTarget)
@@ -143,7 +150,8 @@ export class PriorityRow implements Component {
       const end = entries.filter(
         entry => entry.side === 'end' && entry.size > 0,
       ).length;
-      const separators = ['start', 'end'].reduce(
+      const sides: readonly Side[] = ['start', 'end'];
+      const separators = sides.reduce(
         (sum, side) =>
           sum +
           entries
@@ -195,7 +203,7 @@ export class PriorityRow implements Component {
       const styled = theme.fg(segment.tone, text);
       return segment.bold ? theme.bold(styled) : styled;
     };
-    const group = (side: string) =>
+    const group = (side: Side) =>
       entries
         .filter(entry => entry.side === side && entry.size > 0)
         .map(
@@ -220,7 +228,7 @@ export class PriorityRow implements Component {
         : left && right
           ? groupSeparator
           : '';
-    return new HStack([
+    const lines = new HStack([
       {component: new Text(left, 0, 0), basis: visibleWidth(left), shrink: 0},
       {
         component: new Text(theme.fg('dim', gap), 0, 0),
@@ -233,5 +241,7 @@ export class PriorityRow implements Component {
       .render(width)
       .slice(0, 1)
       .map(line => ' '.repeat(indent) + truncateToWidth(line, width));
+    this.cache = {width: totalWidth, lines};
+    return lines;
   }
 }

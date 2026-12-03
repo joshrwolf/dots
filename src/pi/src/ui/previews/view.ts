@@ -75,7 +75,7 @@ export class DiffView implements Component {
   private readonly truncated: boolean;
   private theme: Theme;
   private styled: string[] | undefined;
-  private cache: {width: number; lines: string[]} | undefined;
+  private cache: {width: number; lines: readonly string[]} | undefined;
 
   constructor(diff: string, theme: Theme) {
     const bounded = bound(diff);
@@ -93,7 +93,7 @@ export class DiffView implements Component {
     this.cache = undefined;
     this.styled = undefined;
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     if (this.cache?.width === width) return this.cache.lines;
     this.styled ??= renderDiff(this.diff).split('\n');
@@ -129,7 +129,7 @@ export class SourceView implements Component {
   private readonly path: string;
   private theme: Theme;
   private colored: string[] | undefined;
-  private cache: {width: number; lines: string[]} | undefined;
+  private cache: {width: number; lines: readonly string[]} | undefined;
 
   constructor({
     source,
@@ -160,7 +160,7 @@ export class SourceView implements Component {
     this.cache = undefined;
     this.colored = undefined;
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
     if (this.cache?.width === width) return this.cache.lines;
     const source = this.source.split('\n');

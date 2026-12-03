@@ -768,14 +768,22 @@ test('an idle flush waits while Pi is busy without a run, then rechecks', t => {
 test('results replayed from another branch arrive without starting a turn', () => {
   const {entries, pi} = branch();
   const outbox = bound(
-    new CompletionOutbox(pi, () => {}, () => false),
+    new CompletionOutbox(
+      pi,
+      () => {},
+      () => false,
+    ),
     entries,
   );
   outbox.offer(item('w-one', 'Seen on the old branch'));
   outbox.close();
   // The new branch does not contain the journal entry.
   const moved = bound(
-    new CompletionOutbox(pi, () => {}, () => false),
+    new CompletionOutbox(
+      pi,
+      () => {},
+      () => false,
+    ),
     entries,
     [],
   );
@@ -784,7 +792,11 @@ test('results replayed from another branch arrive without starting a turn', () =
   assert.equal(replay.fresh, false);
   moved.close();
   const mixed = bound(
-    new CompletionOutbox(pi, () => {}, () => false),
+    new CompletionOutbox(
+      pi,
+      () => {},
+      () => false,
+    ),
     entries,
     [],
   );
@@ -796,7 +808,11 @@ test('results replayed from another branch arrive without starting a turn', () =
 test('a large batch names a bounded number of results and counts the rest', () => {
   const {entries, pi} = branch();
   const outbox = bound(
-    new CompletionOutbox(pi, () => {}, () => false),
+    new CompletionOutbox(
+      pi,
+      () => {},
+      () => false,
+    ),
     entries,
   );
   for (let index = 0; index < 35; index++)

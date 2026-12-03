@@ -117,7 +117,7 @@ class WriteView implements PresentationView<WriteModel> {
   invalidate(): void {
     this.card.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     return this.card.render(width);
   }
 }

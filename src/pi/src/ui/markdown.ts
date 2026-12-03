@@ -21,6 +21,7 @@ export class MarkdownView implements Component {
   private readonly rows: number;
   private readonly theme: Theme;
   private readonly limitNote: string;
+  private cache: {width: number; lines: readonly string[]} | undefined;
   constructor(
     text: string,
     theme: Theme,
@@ -43,15 +44,17 @@ export class MarkdownView implements Component {
       : '… display limited; inspect the original document';
   }
   invalidate(): void {
+    this.cache = undefined;
     this.markdown.invalidate();
   }
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     if (width <= 0) return [];
+    if (this.cache?.width === width) return this.cache.lines;
     const lines = this.markdown
       .render(width)
       .map(line => truncateToWidth(line, width, ''));
     const limited = this.limited || lines.length > this.rows;
-    return [
+    const result = [
       ...lines.slice(0, this.rows),
       ...(limited
         ? plainLines(this.limitNote, width, 1).map(line =>
@@ -59,5 +62,7 @@ export class MarkdownView implements Component {
           )
         : []),
     ];
+    this.cache = {width, lines: result};
+    return result;
   }
 }

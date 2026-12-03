@@ -186,7 +186,11 @@ test('RPC deadlines bound commands but not a prompt in preflight; close preempts
     t.mock.timers.tick(60_000);
     await expired;
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(prompted, 'pending', 'a prompt has no acknowledgement deadline');
+    assert.equal(
+      prompted,
+      'pending',
+      'a prompt has no acknowledgement deadline',
+    );
     const pending = assert.rejects(preflight, /closing/);
     const close = child.close(100);
     assert.equal(child.close(100), close, 'close owns one shutdown timer');

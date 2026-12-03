@@ -133,6 +133,35 @@ test('truncation and full-output path stay visible when collapsed', () => {
     /Full output: \/tmp\/timeout-output.log/,
   );
   assert.match(plain(component.render(120)), /truncated/);
+  component.updateResult(
+    result('tail', {
+      truncation: {truncated: true},
+      fullOutputError: 'ENOSPC: no space left on device',
+    }),
+  );
+  const saveError = plain(component.render(120));
+  assert.match(saveError, /truncated/);
+  assert.match(
+    saveError,
+    /Could not save the full output: ENOSPC: no space left on device/,
+  );
+});
+
+test('read surfaces imageUnsupportedByModel warnings while collapsed', () => {
+  const component = row('read', {path: 'diagram.png'});
+  component.updateResult({
+    content: [
+      {type: 'text', text: 'Read image file [image/png]'},
+      {type: 'image', data: '', mimeType: 'image/png'},
+    ],
+    details: {imageUnsupportedByModel: 'text-only-model'},
+    isError: false,
+  });
+  const collapsed = plain(component.render(120));
+  assert.match(
+    collapsed,
+    /text-only-model does not support images; it saw a placeholder instead/,
+  );
 });
 
 test('user-limited reads separate verified continuation notices and retain file line numbers', () => {

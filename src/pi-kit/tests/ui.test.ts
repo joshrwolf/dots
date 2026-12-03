@@ -35,7 +35,8 @@ import {
   loadThemeFromPath,
 } from '../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js';
 initTheme('dark', false);
-const plain = (lines: string[]) => stripTerminalSequences(lines.join('\n'));
+const plain = (lines: readonly string[]) =>
+  stripTerminalSequences(lines.join('\n'));
 const theme = getThemeByName('dark');
 assert.ok(theme);
 const builtin = (name: string, mode: TerminalColorMode = 'truecolor') =>
@@ -88,7 +89,7 @@ test('panel framing stays cell-safe, theme-owned and subordinate to content', ()
       ],
     },
   };
-  const rendered: string[][] = [];
+  const rendered: (readonly string[])[] = [];
   for (const name of ['dark', 'light']) {
     panel.update(model, getThemeByName(name)!);
     for (const width of [0, 1, 2, 8, 11, 12, 13, 20, 40, 80, 120, 240, 400]) {

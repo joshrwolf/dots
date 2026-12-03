@@ -62,7 +62,7 @@ class InspectorViewport extends ScrollView {
     this.height = height;
     this.redraw = redraw;
   }
-  override render(width: number): string[] {
+  override render(width: number): readonly string[] {
     if (width <= 0) return [];
     const lines = super.render(width);
     this.updateLayout(
