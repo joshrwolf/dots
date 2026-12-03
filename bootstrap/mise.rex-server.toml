@@ -37,7 +37,7 @@ depends = ["rex:preflight"]
 run = [
   '"{{ mise_bin }}" -E "{{ mise_env | join(sep=",") }}" install http:rex',
   'sudo install -d -m 0755 /usr/local/bin',
-  'source="$("{{ mise_bin }}" -E "{{ mise_env | join(sep=",") }}" which rex --tool http:rex)" && "$source" version && sudo install --compare --no-target-directory -o root -g root -m 0755 "$source" /usr/local/bin/rex',
+  'source="$("{{ mise_bin }}" -E "{{ mise_env | join(sep=",") }}" which rex --tool http:rex)" && "$source" version && sudo install --compare --no-target-directory -o root -g root -m 0755 "$source" /usr/local/bin/rex && sudo ln -sfn /usr/local/bin/rex /usr/local/bin/rex-open',
 ]
 
 [tasks."rex:restart-login"]

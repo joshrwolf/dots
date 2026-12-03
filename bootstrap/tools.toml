@@ -27,9 +27,9 @@ yq = "latest"
 zoxide = "latest"
 
 [tools."http:rex"]
-version = "0.1.0-preview.25"
+version = "1.0.0-preview.2"
 os = ["linux"]
 
 [tools."http:rex".platforms]
-linux-x64 = { url = "https://blob.superlogical.com/download/rex/preview/b070aae645f5cbfac65d65d031a8b712b2ebca36/rex-linux-amd64.tar.gz", checksum = "sha256:423ddf52dcd9afdbac9e06beb93b6373d52f08db0fc6983a8aaf763110e2e072" }
-linux-arm64 = { url = "https://blob.superlogical.com/download/rex/preview/b070aae645f5cbfac65d65d031a8b712b2ebca36/rex-linux-arm64.tar.gz", checksum = "sha256:37908dc3e79386b05fcd2e26d1bcf3c28f34536fc816eb8126a9b9c65266f630" }
+linux-x64 = { url = "https://blob.superlogical.com/download/rex/preview/538cc2db9cb48842d599701a652fdeff32f3364e/rex-linux-amd64.tar.gz", checksum = "sha256:808b76d79be3c4733c7ca15cd422d81140c539a72b3e233ccf7a09b3403303a5" }
+linux-arm64 = { url = "https://blob.superlogical.com/download/rex/preview/538cc2db9cb48842d599701a652fdeff32f3364e/rex-linux-arm64.tar.gz", checksum = "sha256:68bd192153f6de7858f72b12938dd76af8e98ff4c777dfa10e8eb2aafba24e3b" }
