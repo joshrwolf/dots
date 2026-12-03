@@ -14,6 +14,7 @@ type Context = Omit<HostContext, 'args' | 'state'> & {
 export type ToolObservation =
   | {
       readonly slot: 'call';
+      readonly toolCallId?: string;
       readonly cwd?: string;
       readonly args: unknown;
       readonly argsComplete: boolean;
@@ -21,6 +22,7 @@ export type ToolObservation =
     }
   | {
       readonly slot: 'result';
+      readonly toolCallId?: string;
       readonly cwd?: string;
       readonly args: unknown;
       readonly content: Readonly<AgentToolResult<unknown>['content']>;
@@ -101,6 +103,7 @@ export function createToolRenderers<Model>(
       row.view.update(
         presentation.project({
           slot: 'call',
+          toolCallId: context.toolCallId,
           cwd: context.cwd,
           args,
           argsComplete: context.argsComplete,
@@ -121,6 +124,7 @@ export function createToolRenderers<Model>(
       row.view.update(
         presentation.project({
           slot: 'result',
+          toolCallId: context.toolCallId,
           cwd: context.cwd,
           args: context.args,
           content: result.content,

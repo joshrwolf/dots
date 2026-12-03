@@ -1,8 +1,8 @@
 import type {MarkdownTransformer} from '@earendil-works/pi-coding-agent';
 import {displayLimits} from '@joshrwolf/pi-kit/ui';
 
-// A disclosure label, not a live status: completed thoughts must not look busy.
-export const hiddenThinkingLabel = '▸ Thinking';
+// Empty hides collapsed thinking rows and their spacing; Ctrl+T still toggles them.
+export const hiddenThinkingLabel = '';
 
 /** A reasoning summary's heading, such as "Checking status", or undefined when the block is not one. */
 export function thinkingHeading(markdown: string): string | undefined {

@@ -163,10 +163,9 @@ test('registered transformer uses real assistant rendering, native disclosure, t
             `${name}/${phase}/${width}`,
           );
         view.setHideThinkingBlock(true);
-        assert.match(plain(view), /▸ Thinking/);
         assert.doesNotMatch(
           plain(view),
-          /Reviewing dependency|Compare versions|const version/,
+          /Thinking|Reviewing dependency|Compare versions|const version/,
         );
         view.setHideThinkingBlock(false);
         assert.match(plain(view), /Thinking/);

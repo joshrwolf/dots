@@ -865,7 +865,10 @@ async function workbenchFlow() {
       );
     }
     if (scenario === 'thinking') {
-      await wait(() => shows('▸ Thinking'), 'native thinking disclosure');
+      await wait(
+        () => !shows('Reviewing dependency updates'),
+        'collapsed thinking stays quiet',
+      );
       send('E');
       await wait(
         () => shows('Reviewing dependency updates'),
@@ -882,7 +885,7 @@ async function workbenchFlow() {
         'unfinished streaming Markdown',
       );
       send('E');
-      await wait(() => shows('▸ Thinking'), 'thinking collapsed again');
+      await wait(() => !shows('version ='), 'thinking collapsed again');
     }
     send('\x1b');
     await wait(() => count('workbench closed') > closed, `${scenario} closed`);

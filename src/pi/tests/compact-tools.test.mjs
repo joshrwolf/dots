@@ -13,7 +13,12 @@ import {validateToolArguments} from '@earendil-works/pi-ai';
 import {stripTerminalSequences, visibleWidth} from '@earendil-works/pi-tui';
 import register from '../extensions/ui/index.ts';
 import {compactRenderers} from './ui-fixture.mjs';
-import {readExcerpt} from '../src/features/tools/read.ts';
+import {
+  createReadPresentation,
+  readExcerpt,
+} from '../src/features/tools/read.ts';
+import {ReadGrouper} from '../src/features/tools/read-group.ts';
+import {createToolRenderers} from '../src/host/tools.ts';
 
 initTheme('dark', false);
 const plain = lines => stripTerminalSequences(lines.join('\n'));
@@ -162,6 +167,114 @@ test('read surfaces imageUnsupportedByModel warnings while collapsed', () => {
     collapsed,
     /text-only-model does not support images; it saw a placeholder instead/,
   );
+});
+
+test('consecutive reads group into one lead row and hide trailing plain reads while preserving errors and images', () => {
+  const grouper = new ReadGrouper();
+  const renderers = createToolRenderers(createReadPresentation(grouper));
+  let leadInvalidations = 0;
+  const makeRead = (id, filePath, onInvalidate = () => {}) =>
+    new ToolExecutionComponent(
+      'read',
+      id,
+      {path: filePath},
+      {outputPad: 1},
+      renderers,
+      {requestRender: onInvalidate},
+      '/project',
+    );
+
+  grouper.seeRead({id: 'r1', path: '/project/src/a.ts', cwd: '/project'});
+  const lead = makeRead('r1', '/project/src/a.ts', () => {
+    leadInvalidations++;
+  });
+  lead.updateResult(result('line1\nline2'));
+  assert.match(plain(lead.render(120)), /src\/a\.ts/);
+
+  grouper.seeRead({id: 'r2', path: '/project/src/b.ts', cwd: '/project'});
+  const second = makeRead('r2', '/project/src/b.ts');
+  second.updateResult(result('hello'));
+  assert.ok(leadInvalidations > 0, 'joining a streak invalidates the lead row');
+
+  // Trailing plain read collapses to zero lines (no spacer).
+  assert.deepEqual(second.render(120), []);
+  // Lead row summarizes the streak and expands to list all grouped files.
+  const leadCollapsed = plain(lead.render(120));
+  assert.match(leadCollapsed, /a\.ts · b\.ts/);
+  assert.match(leadCollapsed, /2 files/);
+  lead.setExpanded(true);
+  const leadExpanded = plain(lead.render(120));
+  assert.match(leadExpanded, /src\/a\.ts/);
+  assert.match(leadExpanded, /src\/b\.ts/);
+
+  // A failing read in the same streak un-hides itself so errors are never lost.
+  grouper.seeRead({id: 'r3', path: '/project/src/missing.ts', cwd: '/project'});
+  const failed = makeRead('r3', '/project/src/missing.ts');
+  failed.updateResult(result('ENOENT: no such file', undefined, true));
+  const failedText = plain(failed.render(120));
+  assert.match(failedText, /✗/);
+  assert.match(failedText, /ENOENT/);
+
+  // An image read in the same streak also stays visible.
+  grouper.seeRead({id: 'r4', path: '/project/pic.png', cwd: '/project'});
+  const img = makeRead('r4', '/project/pic.png');
+  img.updateResult({
+    content: [
+      {type: 'text', text: 'Read image file [image/png]'},
+      {type: 'image', data: '', mimeType: 'image/png'},
+    ],
+    details: undefined,
+    isError: false,
+  });
+  assert.match(plain(img.render(120)), /pic.png/);
+
+  // Replay from persisted branch entries reconstructs streaks and breaks on other tools.
+  grouper.replayBranch(
+    [
+      {
+        type: 'message',
+        id: 'm1',
+        parentId: null,
+        timestamp: '2026-12-03T00:00:00.000Z',
+        message: {
+          role: 'assistant',
+          timestamp: 1,
+          content: [
+            {
+              type: 'toolCall',
+              id: 'c1',
+              name: 'read',
+              arguments: {path: 'one.ts'},
+            },
+            {
+              type: 'toolCall',
+              id: 'c2',
+              name: 'read',
+              arguments: {path: 'two.ts'},
+            },
+            {
+              type: 'toolCall',
+              id: 'c3',
+              name: 'bash',
+              arguments: {command: 'ls'},
+            },
+            {
+              type: 'toolCall',
+              id: 'c4',
+              name: 'read',
+              arguments: {path: 'three.ts'},
+            },
+          ],
+        },
+      },
+    ],
+    '/project',
+  );
+  assert.equal(grouper.isHidden('c1'), false);
+  assert.equal(grouper.isHidden('c2'), true);
+  assert.equal(grouper.isHidden('c4'), false);
+  assert.equal(grouper.groupedItems('c1').length, 2);
+  assert.equal(grouper.groupedItems('c4').length, 1);
 });
 
 test('user-limited reads separate verified continuation notices and retain file line numbers', () => {

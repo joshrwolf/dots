@@ -13,6 +13,8 @@ import {
   type Notice,
 } from '../../ui/card.ts';
 import {SourceView} from '../../ui/previews/view.ts';
+import {basename} from 'node:path';
+import type {ReadEntry, ReadGrouper} from './read-group.ts';
 import {
   activityState,
   duration,
@@ -61,6 +63,8 @@ export function readExcerpt(
   return {source: text, notice: '', start, count: lines(text)};
 }
 interface ReadModel {
+  readonly toolCallId?: string | undefined;
+  readonly cwd?: string | undefined;
   readonly path: string;
   readonly subject: string;
   readonly source: string;
@@ -92,6 +96,8 @@ export function projectRead(frame: ToolObservation): ReadModel {
   const detailRecord = record(details);
   const excerpt = readExcerpt(text, args, details);
   return {
+    toolCallId: frame.toolCallId,
+    cwd: frame.cwd,
     path,
     subject: pathLabel(path, frame.cwd),
     ...excerpt,
@@ -102,21 +108,112 @@ export function projectRead(frame: ToolObservation): ReadModel {
     outcome: state,
   };
 }
+
+function groupSummarySubject(items: readonly ReadEntry[]): string {
+  const names = items
+    .slice(0, 3)
+    .map(item => basename(item.path) || pathLabel(item.path, item.cwd));
+  const rest = items.length - names.length;
+  return rest > 0 ? `${names.join(' · ')} · +${rest} more` : names.join(' · ');
+}
+
+function groupExpandedText(items: readonly ReadEntry[]): string {
+  return items
+    .map(item => {
+      const label = pathLabel(item.path, item.cwd);
+      const range =
+        item.count && item.start !== undefined
+          ? `  lines ${item.start}–${item.start + item.count - 1}`
+          : '';
+      const flags = [
+        item.running ? 'running' : '',
+        item.truncated ? 'truncated' : '',
+        !item.truncated && item.moreAvailable ? 'more available' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return `${label}${range}${flags ? `  (${flags})` : ''}`;
+    })
+    .join('\n');
+}
+
 class ReadView implements PresentationView<ReadModel> {
   private readonly card = new ActivityCard();
+  private readonly grouper: ReadGrouper | undefined;
+  private readonly onInvalidate: () => void;
   private source = '';
   private path = '';
   private start = 0;
   private count = 0;
   private preview: SourceView | undefined;
+  private hidden = false;
+
+  constructor(grouper: ReadGrouper | undefined, onInvalidate: () => void) {
+    this.grouper = grouper;
+    this.onInvalidate = onInvalidate;
+  }
+
   update(
     model: ReadModel,
     theme: Theme,
     {expanded}: PresentationOptions,
   ): void {
+    const state = model.outcome;
+    const id = model.toolCallId;
+    if (this.grouper && id) {
+      this.grouper.bind(id, this.onInvalidate);
+      this.grouper.updateRead(id, {
+        path: model.path,
+        cwd: model.cwd,
+        start: model.start,
+        count: model.count,
+        truncated: model.truncated,
+        moreAvailable: Boolean(model.notice) && !model.truncated,
+        error: state.kind === 'result' && !state.partial && state.error,
+        image: model.image,
+        running:
+          state.kind === 'call'
+            ? state.started
+            : state.kind === 'result' && state.partial,
+      });
+      this.hidden = this.grouper.isHidden(id);
+      if (this.hidden) return;
+      const grouped = this.grouper.groupedItems(id);
+      if (
+        grouped.length >= 2 &&
+        !model.image &&
+        !(state.kind === 'result' && !state.partial && state.error)
+      ) {
+        const anyRunning = grouped.some(item => item.running);
+        const anyTruncated = grouped.some(item => item.truncated);
+        const segments = [
+          segment(`${grouped.length} files`, 'muted', 80),
+          ...(anyTruncated ? [segment('truncated', 'warning', 100)] : []),
+        ];
+        this.card.update(
+          {
+            expanded,
+            state: anyRunning ? 'running' : 'done',
+            header: activityHeader(
+              'read',
+              groupSummarySubject(grouped),
+              segments,
+            ),
+            notices: [],
+            body: expanded
+              ? new OutputView(groupExpandedText(grouped))
+              : undefined,
+            caption: `${grouped.length} files read`,
+          },
+          theme,
+        );
+        return;
+      }
+    } else {
+      this.hidden = false;
+    }
     const segments = [];
     const notices: Notice[] = [];
-    const state = model.outcome;
     let body: OutputView | SourceView | undefined;
     if (state.kind === 'result' && !state.partial) {
       if (state.error) {
@@ -200,11 +297,17 @@ class ReadView implements PresentationView<ReadModel> {
     this.card.invalidate();
   }
   render(width: number): readonly string[] {
-    return this.card.render(width);
+    return this.hidden ? [] : this.card.render(width);
   }
 }
-export const readPresentation: ToolPresentation<ReadModel> = {
-  shell: 'self',
-  project: projectRead,
-  create: () => new ReadView(),
-};
+export function createReadPresentation(
+  grouper?: ReadGrouper,
+): ToolPresentation<ReadModel> {
+  return {
+    shell: 'self',
+    project: projectRead,
+    create: invalidate => new ReadView(grouper, invalidate),
+  };
+}
+export const readPresentation: ToolPresentation<ReadModel> =
+  createReadPresentation();
