@@ -68,7 +68,7 @@ test('ActivityCard uses one explicit header model and preserves body width', () 
   card.update({...model, header: {...model.header, layout: 'edges'}}, theme);
   assert.equal(
     visibleWidth(plain(card.render(240)).split('\n')[0]!.trimEnd()),
-    236,
+    238,
   );
   assert.deepEqual(widths, [238, 238]);
 });
@@ -319,7 +319,6 @@ test('soft editor preserves native text, cursor layout, controls, and semantic b
     selectList: getSelectListTheme(),
   };
   const native = new CustomEditor(tui, editorTheme, bindings, {
-    paddingX: 1,
     embedWorkingStatus: true,
   });
   const soft = new SoftEditor(tui, editorTheme, bindings);
@@ -334,7 +333,7 @@ test('soft editor preserves native text, cursor layout, controls, and semantic b
     assert.equal(plain(soft.render(width)), plain(native.render(width)));
     assert.ok(soft.render(width).every(line => visibleWidth(line) <= width));
   }
-  for (const width of [1, 2, 3]) {
+  for (const width of [1, 2]) {
     assert.equal(plain(soft.render(width)), '…');
     assert.ok(soft.render(width).every(line => visibleWidth(line) <= width));
   }

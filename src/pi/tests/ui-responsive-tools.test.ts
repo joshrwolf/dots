@@ -108,8 +108,8 @@ test('long tool headers retain a right gutter without limiting expanded bodies',
     const header = lines.find(line =>
       stripTerminalSequences(line).includes('bash'),
     )!;
-    assert.ok(visibleWidth(header.trimEnd()) <= width - 4);
-    assert.ok(visibleWidth(header.trimEnd()) >= width - 8);
+    assert.ok(visibleWidth(header.trimEnd()) <= width - 2);
+    assert.ok(visibleWidth(header.trimEnd()) >= width - 6);
   }
   component.setExpanded(true);
   assert.ok(component.render(80).some(line => visibleWidth(line) > 76));

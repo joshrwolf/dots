@@ -57,7 +57,7 @@ export class ActivitySection extends VStack {
     const indented: Component = {
       render(width) {
         if (width <= 0) return [];
-        const indent = Math.min(2, width - 1);
+        const indent = Math.min(1, width - 1);
         return content
           .render(width - indent)
           .map(line => ' '.repeat(indent) + line);

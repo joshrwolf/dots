@@ -187,8 +187,8 @@ export function activityHeader(
     (subject.length > maxUnits ? '… [display limited]' : '');
   return {
     layout: 'edges',
-    separator: '  ',
-    groupSeparator: '  ',
+    separator: ' ',
+    groupSeparator: ' ',
     endSeparator: ' · ',
     start: [
       {
@@ -197,7 +197,7 @@ export function activityHeader(
         bold: true,
         priority: 90,
         shrink: 'clip',
-        padTo: 8,
+        padTo: 5,
         minWidth: Math.min(5, visibleWidth(kind)),
       },
       {
@@ -233,7 +233,7 @@ export class ActivityCard extends VStack {
     this.clear();
     const header: Component = {
       render: width =>
-        this.row.render(width - Math.min(4, Math.floor(width / 10))),
+        this.row.render(width - Math.min(2, Math.floor(width / 20))),
       invalidate: () => this.row.invalidate(),
     };
     const decorated = new StateGutter(

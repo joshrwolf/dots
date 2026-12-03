@@ -250,10 +250,10 @@ test('widget rows keep label, state and elapsed without detailed counters', () =
   const lines = widget.render(120).map(l => stripTerminalSequences(l));
   assert.equal(lines.length, 5);
   assert.match(lines.shift(), /^◇ Workers ─+ \/workers/);
-  assert.match(lines[0], /^  ⠋ netpol-api.*2m/);
-  assert.match(lines[1], /^    └ bash git status\s*$/);
-  assert.match(lines[2], /^  \? web.*40s/);
-  assert.match(lines[3], /^    └ asking: Which ingress\?\s*$/);
+  assert.match(lines[0], /^ ⠋ netpol-api.*2m/);
+  assert.match(lines[1], /^   └ bash git status\s*$/);
+  assert.match(lines[2], /^ \? web.*40s/);
+  assert.match(lines[3], /^   └ asking: Which ingress\?\s*$/);
   assert.doesNotMatch(lines.join('\n'), /tok|calls/);
   const narrow = plain(widget.render(30));
   assert.match(narrow, /netpol-api/);
@@ -350,17 +350,17 @@ test('widget flags a failed last call and a quiet worker', () => {
     .render(100)
     .slice(1)
     .map(stripTerminalSequences);
-  assert.match(lines[0], /^  \u2717 a +bash failed/);
+  assert.match(lines[0], /^ \u2717 a +bash failed/);
   assert.match(lines[1], /└ “Retrying\.”/);
-  assert.match(lines[2], /^  ⠋ b.*quiet 2m +5m/);
+  assert.match(lines[2], /^ ⠋ b.*quiet 2m +5m/);
   assert.match(lines[5], /└ worker_wait w-1\s*$/);
   assert.match(
     lines[6],
-    /^  \u2937 ⠋ leaf.*4m/,
+    /^ \u2937 ⠋ leaf.*4m/,
     'child indented under its owner',
   );
-  assert.match(lines[8], /^    \u2937 \? twig/, 'grandchild indented further');
-  assert.match(lines[9], /^        └ asking: ok\?\s*$/);
+  assert.match(lines[8], /^   \u2937 \? twig/, 'grandchild indented further');
+  assert.match(lines[9], /^       └ asking: ok\?\s*$/);
   const folded = createWidget(rows, theme, 3)
     .render(100)
     .map(stripTerminalSequences);
@@ -421,11 +421,11 @@ test('a worker row says what it is working toward, then what it is doing, and ho
     plain(createWidget(() => [{...row, ...extra}], theme).render(width));
   assert.match(
     render({headline: 'Validating against code', context: 34}),
-    /⠋ review +Validating against code.*3m.*model \?.*✦ \?.*━━━─────── 34%.*\n    └ bash rg -n settle/,
+    /⠋ review +Validating against code.*3m.*model \?.*✦ \?.*━━━─────── 34%.*\n   └ bash rg -n settle/,
   );
   assert.match(
     render({headline: 'Validating', phase: 'retrying 2/3: 529 overloaded'}),
-    /review +Validating.*\n    └ retrying 2\/3: 529 overloaded/,
+    /review +Validating.*\n   └ retrying 2\/3: 529 overloaded/,
     'phase replaces current activity, not intent',
   );
   assert.doesNotMatch(

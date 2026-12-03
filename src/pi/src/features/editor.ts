@@ -19,7 +19,6 @@ export class SoftEditor extends CustomEditor {
     options: CustomEditorOptions = {},
   ) {
     super(tui, theme, keybindings, {
-      paddingX: 1,
       embedWorkingStatus: true,
       ...options,
     });

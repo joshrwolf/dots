@@ -118,7 +118,7 @@ test('combined persistent sections share unboxed chrome and a bounded default fo
       const lines = component.render(80).map(stripTerminalSequences);
       if (component !== goals) {
         assert.match(lines[0]!, / ─+ \/(?:workers|jobs)$/);
-        assert.ok(lines.slice(1).every(line => line.startsWith('  ')));
+        assert.ok(lines.slice(1).every(line => line.startsWith(' ')));
       }
       assert.equal(visibleWidth(lines[0]!), 80);
     }
