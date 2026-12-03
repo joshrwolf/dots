@@ -38,12 +38,7 @@ import {codemodePresentation} from '../src/features/tools/codemode.ts';
 import {FooterView} from '../src/features/frame.ts';
 import {JobInspector} from '../extensions/jobs/inspector.ts';
 import {emptyFacts, type Job} from '../extensions/jobs/protocol.ts';
-import {
-  JobsWidget,
-  canStop,
-  projectJob,
-  jobsStatus,
-} from '../extensions/jobs/present.ts';
+import {JobsWidget, canStop, projectJob} from '../extensions/jobs/present.ts';
 import {renderWake} from '../extensions/wake/present.ts';
 import {
   createWakeWidget,
@@ -511,9 +506,6 @@ export const scenarios: readonly Scenario[] = [
                       ? 95
                       : 25,
               statuses: [
-                ...(jobModels.length
-                  ? [{key: 'dots.jobs', text: jobsStatus(jobModels)!}]
-                  : []),
                 ...(combined || phase === 5
                   ? [
                       {

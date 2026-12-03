@@ -22,7 +22,6 @@ import {
   canStop,
   inspectCard,
   projectJob,
-  jobsStatus,
 } from '../extensions/jobs/present.ts';
 import {
   JOBS_WIDGET,
@@ -148,7 +147,6 @@ test('widget bounds retained rows and distinguishes unknown history from active 
   widget.update(jobs, theme);
   const lines = widget.render(100);
   assert.equal(lines.length, 4);
-  assert.match(jobsStatus(jobs)!, /0 active · 32 unknown/);
   assert.match(plain(lines), /\+30 more/);
 });
 
@@ -416,18 +414,13 @@ test('a failed display cannot fail job admission or escape a refresh timer', t =
   h.presentation.dispose();
 });
 
-test('job summary clears when work settles or its presentation retires', () => {
+test('job widget does not occupy a redundant footer status line', () => {
   const h = harness();
   try {
     h.presentation.refresh();
-    assert.equal(h.statuses.get(JOBS_WIDGET), 'jobs 1 active');
+    assert.equal(h.statuses.has(JOBS_WIDGET), false);
     h.job().state = 'finished';
     h.presentation.refresh();
-    assert.equal(h.statuses.has(JOBS_WIDGET), false);
-    h.job().state = 'unknown';
-    h.presentation.refresh();
-    assert.equal(h.statuses.get(JOBS_WIDGET), 'jobs 0 active · 1 unknown');
-    h.presentation.dispose();
     assert.equal(h.statuses.has(JOBS_WIDGET), false);
   } finally {
     h.presentation.dispose();

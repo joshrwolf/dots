@@ -153,16 +153,6 @@ function status(model: JobView): Segment[] {
   ];
 }
 
-export function jobsStatus(models: readonly JobView[]): string | undefined {
-  const active = models.filter(m => m.live).length;
-  const unknown = models.filter(m => m.state === 'unknown').length;
-  return active || unknown
-    ? [`jobs ${active} active`, unknown ? `${unknown} unknown` : '']
-        .filter(Boolean)
-        .join(' · ')
-    : undefined;
-}
-
 /** One bounded persistent section; unknown/root failures precede routine work. */
 export class JobsWidget implements Component {
   private readonly stack = new VStack();

@@ -59,9 +59,14 @@ export function projectBash(frame: ToolObservation): BashModel {
     if (state.partial) status = 'running';
     else if (!state.error) status = '';
     else {
-      const last = state.text.trimEnd().split('\n').at(-1) || 'failed';
+      const errorLines = state.text.trimEnd().split('\n');
+      const last = errorLines.at(-1) || 'failed';
       const exit = /^Command exited with code (\d+)$/.exec(last);
-      status = exit ? `exit ${exit[1]}` : last;
+      status = exit
+        ? `exit ${exit[1]}`
+        : last === 'Cannot execute bash commands.' && errorLines.length > 1
+          ? errorLines.at(-2)!
+          : last;
       const notice =
         /\n\n\[Showing (?:lines|last) [^\n]* Full output: ([^\n]+)\](?:\n\nCommand (?:exited with code \d+|aborted|timed out after [^\n]+|terminated without an exit code))?$/.exec(
           state.text,

@@ -15,11 +15,7 @@ import {
 import {getThemeByName} from '../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js';
 import {PriorityRow} from '@joshrwolf/pi-kit/ui';
 import {summaryRow} from '../extensions/goal/summary.ts';
-import {
-  JobsWidget,
-  jobsStatus,
-  projectJob,
-} from '../extensions/jobs/present.ts';
+import {JobsWidget, projectJob} from '../extensions/jobs/present.ts';
 import {createWidget} from '../extensions/workers/present.ts';
 import {WorkerInspection} from '../extensions/workers/inspection.ts';
 import {
@@ -85,7 +81,6 @@ test('combined persistent sections share unboxed chrome and a bounded default fo
         model: 'example-model',
         contextPercent: 25,
         statuses: [
-          {key: 'dots.jobs', text: jobsStatus(models)!},
           {
             key: 'example.notice',
             text: 'Companion update · /reload when idle',
@@ -113,7 +108,6 @@ test('combined persistent sections share unboxed chrome and a bounded default fo
     assert.match(full, /Which revision/);
     assert.match(full, /\+7 more · \/workers/);
     assert.match(full, /\+5 more · \/jobs/);
-    assert.match(full, /6 active · 1 unknown/);
     for (const component of [goals, workerView, jobs]) {
       const lines = component.render(80).map(stripTerminalSequences);
       if (component !== goals) {
@@ -131,7 +125,6 @@ test('combined persistent sections share unboxed chrome and a bounded default fo
     );
     jobs.update([projectJob(jobFixture(3))], theme);
     assert.deepEqual(jobs.render(160), []);
-    assert.equal(jobsStatus([projectJob(jobFixture(3))]), undefined);
     assert.deepEqual(createWidget(() => [], theme).render(160), []);
     // Finishing execution never implicitly unfollows a goal.
     const finished = goalFixtures(2);

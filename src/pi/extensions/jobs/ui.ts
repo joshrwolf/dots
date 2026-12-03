@@ -4,13 +4,7 @@ import {inspectorHeight, inspectorOverlay} from '../../src/ui/inspector.ts';
 import {WORKER_FRAME_MS} from '../../src/ui/worker-activity.ts';
 import {JobInspector} from './inspector.ts';
 import {MAX_RETAINED, type Job} from './protocol.ts';
-import {
-  JobsWidget,
-  canStop,
-  projectJob,
-  jobsStatus,
-  type JobView,
-} from './present.ts';
+import {JobsWidget, canStop, projectJob, type JobView} from './present.ts';
 
 export const JOBS_WIDGET = 'dots.jobs';
 export interface JobSource {
@@ -92,7 +86,6 @@ export class JobsPresentation {
       // tool result, or escape a timer callback and jeopardize owned processes.
       this.dispose(false);
       try {
-        this.ctx.ui.setStatus(JOBS_WIDGET, undefined);
         this.ctx.ui.notify(
           `Jobs display unavailable: ${labelText(String(error)).slice(0, 256)}`,
           'warning',
@@ -109,7 +102,6 @@ export class JobsPresentation {
         .slice(0, MAX_RETAINED * 2)
         .map(projectJob),
     );
-    this.ctx.ui.setStatus(JOBS_WIDGET, jobsStatus(this.models));
     const visible = this.models.some(m => m.live || m.state === 'unknown');
     if (visible && !this.mounted) {
       this.mounted = true;
@@ -272,8 +264,6 @@ export class JobsPresentation {
     this.dialog = undefined;
     this.inspector?.close();
     this.inspector = undefined;
-    if (removeWidget && this.enabled())
-      this.ctx.ui.setStatus(JOBS_WIDGET, undefined);
     if (removeWidget && this.mounted && this.enabled())
       this.ctx.ui.setWidget(JOBS_WIDGET, undefined);
     this.widget = undefined;
