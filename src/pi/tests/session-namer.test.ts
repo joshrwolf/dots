@@ -251,9 +251,10 @@ function makeHarness(options: {
           cost: {input: 0.1, output: 0.5},
         },
       ],
-      complete: async (
-        _model: {provider: string; id: string},
-      ): Promise<{
+      complete: async (_model: {
+        provider: string;
+        id: string;
+      }): Promise<{
         stopReason: string;
         provider?: string;
         model?: string;
@@ -358,10 +359,7 @@ test('names immediately on first user prompt, renames single-tab Rex window + se
   assert.equal(h.getRexWindows()[0]!.label, 'auth-retry-fix');
   assert.equal(h.getRexSessionLabel(), 'auth-retry-fix');
   assert.equal(h.usageEntries.length, 1);
-  assert.equal(
-    (h.usageEntries[0] as {kind: string}).kind,
-    'session-namer',
-  );
+  assert.equal((h.usageEntries[0] as {kind: string}).kind, 'session-namer');
   assert.deepEqual(h.emitted[h.emitted.length - 1], {
     sessionName: 'auth-retry-fix',
     summary: 'Debugging retry backoff in auth token refresh.',
