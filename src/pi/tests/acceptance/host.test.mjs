@@ -312,8 +312,8 @@ export default function(pi){
  pi.on("session_start",()=>mark({event:"start"}));
  pi.on("session_shutdown",()=>mark({event:"shutdown"}));
  pi.registerCommand("lab-job",{description:"isolated package child-process acceptance",async handler(args,ctx){
-  const started=await tools.get("job_start").execute("start",{command:"printf PACKAGE_CHILD_OK",cwd:ctx.cwd,timeoutMs:5000},undefined,undefined,ctx);
-  const id=started.details.id;let job;
+  const started=await tools.get("bash").execute("start",{command:"printf PACKAGE_CHILD_OK",cwd:ctx.cwd,timeout:5,background:true},undefined,undefined,ctx);
+  const id=started.structuredContent.job_id;let job;
   const deadline=Date.now()+12000;
   do{
    const status=await tools.get("job_status").execute("status",{id},undefined,undefined,ctx);

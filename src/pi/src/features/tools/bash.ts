@@ -30,11 +30,18 @@ interface BashModel {
   readonly fullOutput: string;
   readonly fullOutputError: string;
   readonly status: string;
+  readonly background: boolean;
+  readonly promotedBy: string;
+  readonly jobId: string;
   readonly outcome: Outcome;
 }
 export function projectBash(frame: ToolObservation): BashModel {
   const state = outcome(frame);
   const details = frame.slot === 'result' ? record(frame.details) : undefined;
+  const background =
+    details?.background === true || record(frame.args)?.background === true;
+  const promotedBy = string(details?.promotedBy) ?? '';
+  const jobId = string(record(details?.job)?.id) ?? '';
   const fullOutputError = string(details?.fullOutputError) ?? '';
   let truncated =
     record(details?.truncation)?.truncated === true ||
@@ -71,6 +78,9 @@ export function projectBash(frame: ToolObservation): BashModel {
     fullOutput,
     fullOutputError,
     status,
+    background,
+    promotedBy,
+    jobId,
     outcome: state,
   };
 }
@@ -106,7 +116,17 @@ class BashView implements PresentationView<BashModel> {
       body = this.preview;
     }
     if (state.kind === 'result') {
-      if (!state.partial && state.error) {
+      if (model.background) {
+        segments.push(
+          segment(
+            model.promotedBy === 'timeout'
+              ? 'background (timeout)'
+              : 'background',
+            'accent',
+            100,
+          ),
+        );
+      } else if (!state.partial && state.error) {
         if (/^exit \d+$/.test(model.status))
           segments.push(segment(model.status, 'error', 100));
         else notices.push({text: model.status, severity: 'error'});
@@ -140,11 +160,23 @@ class BashView implements PresentationView<BashModel> {
         body = new VStack([body, new Spacer(1), this.output]);
       }
     }
+    const secondary = model.jobId
+      ? [
+          segment(model.jobId.slice(0, 12), 'dim', 10),
+          segment('/jobs', 'dim', 5),
+        ]
+      : undefined;
     this.card.update(
       {
         expanded,
         state: activityState(state),
-        header: activityHeader('bash', model.command, segments, 'end'),
+        header: activityHeader(
+          'bash',
+          model.command,
+          segments,
+          'end',
+          secondary,
+        ),
         notices,
         body,
         caption: 'command / output',

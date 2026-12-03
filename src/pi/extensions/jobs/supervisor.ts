@@ -16,10 +16,57 @@ let root: ChildProcessWithoutNullStreams | undefined;
 let capture: Capture | undefined;
 let started = false;
 let stopping = false;
+let fastFinishing = false;
+let stream = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 let ended = 0;
 let sending = false;
+
+process.stdout.on('error', () => {
+  stream = false;
+});
+
+function selfKill(): void {
+  // The live supervisor is the group leader. A SIGKILL exit plus this intent
+  // is evidence, not proof against process-group/session escapes.
+  try {
+    process.kill(-process.pid, 'SIGKILL');
+  } catch {
+    process.exit(1);
+  }
+}
+
+function maybeFastFinish(): void {
+  if (
+    fastFinishing ||
+    !stopping ||
+    facts.reason !== 'root-exit' ||
+    !facts.capture.streamsEnded
+  )
+    return;
+  fastFinishing = true;
+  if (stream) {
+    stream = false;
+    try {
+      process.stdout.end();
+    } catch {
+      /* already closed */
+    }
+  }
+  void (capture?.finish() ?? Promise.resolve()).then(
+    () => {
+      facts.killIntent = true;
+      report();
+      setTimeout(selfKill, 50);
+    },
+    () => {
+      facts.killIntent = true;
+      report();
+      setTimeout(selfKill, 50);
+    },
+  );
+}
 
 function send(message: SupervisorMessage): void {
   if (!process.connected || !process.send) {
@@ -52,15 +99,7 @@ function stop(reason: StopReason): void {
     facts.killIntent = true;
     report();
   }, GRACE_MS - 100);
-  setTimeout(() => {
-    // The live supervisor is the group leader. A SIGKILL exit plus this intent
-    // is evidence, not proof against process-group/session escapes.
-    try {
-      process.kill(-process.pid, 'SIGKILL');
-    } catch {
-      process.exit(1);
-    }
-  }, GRACE_MS);
+  setTimeout(selfKill, GRACE_MS);
   setTimeout(() => {
     root?.stdout.destroy();
     root?.stderr.destroy();
@@ -73,6 +112,7 @@ function stop(reason: StopReason): void {
     /* reported as unobserved */
   }
   report();
+  maybeFastFinish();
 }
 
 // Before ready, before spawn, and before any IPC send: fail closed on all paths.
@@ -90,7 +130,34 @@ process.on('message', (raw: unknown) => {
   }
   const message = raw as OwnerMessage;
   if (message.type === 'stop') {
-    stop(message.reason === 'stop' ? 'stop' : 'owner-shutdown');
+    stop(
+      message.reason === 'stop' || message.reason === 'timeout'
+        ? message.reason
+        : 'owner-shutdown',
+    );
+    return;
+  }
+  if (message.type === 'promote') {
+    if (!started || stopping) return;
+    if (
+      !Number.isInteger(message.timeoutMs) ||
+      message.timeoutMs < 1 ||
+      message.timeoutMs > MAX_TIMEOUT_MS
+    ) {
+      stop('ipc-error');
+      return;
+    }
+    if (stream) {
+      stream = false;
+      try {
+        process.stdout.end();
+      } catch {
+        /* already closed */
+      }
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => stop('timeout'), message.timeoutMs);
+    report();
     return;
   }
   if (message.type !== 'start' || started || stopping) return;
@@ -111,6 +178,7 @@ process.on('message', (raw: unknown) => {
     return;
   }
   started = true;
+  stream = message.stream === true;
   clearTimeout(timer);
   capture = new Capture(message.directory, paused => {
     for (const pipe of [root?.stdout, root?.stderr]) {
@@ -129,10 +197,20 @@ process.on('message', (raw: unknown) => {
   root.stdin.on('error', () => {});
   root.stdin.end();
   for (const pipe of [root.stdout, root.stderr]) {
-    pipe.on('data', (data: Buffer) => capture?.data(data));
+    pipe.on('data', (data: Buffer) => {
+      capture?.data(data);
+      if (stream) {
+        try {
+          process.stdout.write(data);
+        } catch {
+          stream = false;
+        }
+      }
+    });
     pipe.on('end', () => {
       ended++;
       facts.capture.streamsEnded = ended === 2;
+      maybeFastFinish();
     });
     pipe.on('error', error => {
       facts.capture.error = error.message.slice(0, 512);

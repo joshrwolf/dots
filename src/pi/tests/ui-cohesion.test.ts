@@ -84,9 +84,10 @@ test('live registration covers every owned background tool and preserves custom 
       );
     });
     // A tool registered in several shapes (message, by session mode) counts once.
+    // `bash` is owned by its dedicated bashPresentation rather than backgroundToolNames.
     assert.deepEqual(
       [...backgroundToolNames].sort(),
-      [...new Set(owned)].sort(),
+      [...new Set(owned.filter(name => name !== 'bash'))].sort(),
     );
     for (const name of [
       ...backgroundToolNames,
@@ -159,17 +160,14 @@ test('native host job rows stay compact and expand evidence without stock shells
     for (const phase of [0, 1, 2, 3, 4, 5]) {
       const job = jobFixture(phase);
       const original = structuredClone(job);
-      const view = r.tool(
-        'job_start',
-        {command: job.command},
-        summary(job),
-        job,
-      );
+      const view = r.tool('job_status', {id: job.id}, summary(job), {
+        jobs: [job],
+      });
       const collapsed = plain(view.render(160));
-      assert.match(collapsed, /job +start npm test/);
+      assert.match(collapsed, /job +inspect npm test/);
       assert.doesNotMatch(
         collapsed,
-        /job_start|command=|prefixFlushed=|Output prefix:/,
+        /job_status|command=|prefixFlushed=|Output prefix:/,
       );
       if (phase === 0) {
         assert.match(collapsed, /accepted/);
@@ -207,7 +205,26 @@ test('native host job rows stay compact and expand evidence without stock shells
 });
 
 test('completion messages use recorded snapshots; cleanup and capture cannot disappear behind exit zero', () => {
+  const clean = jobFixture(3);
+  const cleanView = new CustomMessageComponent(
+    {
+      role: 'custom' as const,
+      customType: 'dots-job-result',
+      timestamp: 0,
+      display: true,
+      content: summary(clean),
+      details: {id: clean.id, state: clean.state, job: clean},
+    },
+    renderJobMessage,
+    undefined,
+    0,
+  );
+  const cleanCollapsed = plain(cleanView.render(160));
+  assert.match(cleanCollapsed, /exit 0/);
+  assert.doesNotMatch(cleanCollapsed, /supervisor SIGKILL/);
+
   const job = jobFixture(3);
+  job.facts.killIntent = false;
   job.supervisorExit = {code: null, signal: 'SIGKILL'};
   job.facts.capture.droppedBytes = 12;
   const message = {
@@ -403,8 +420,11 @@ test('wide transcripts retain outcome priority while commands respond to width',
     assert.match(plain(bash.render(240)), /LAST_COMMAND_TOKEN/);
     const job = jobFixture(3);
     job.command = command;
-    const receipt = r.tool('job_start', {command}, summary(job), job);
-    assert.match(plain(receipt.render(400)), /job +start /);
+    const receipt = r.tool('bash', {command, background: true}, summary(job), {
+      background: true,
+      job,
+    });
+    assert.match(plain(receipt.render(400)), /bash .*background/);
     const completion = new CustomMessageComponent(
       {
         role: 'custom',

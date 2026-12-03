@@ -132,7 +132,8 @@ for (const mode of ['ignore', 'trap', 'chatty'])
           timeoutMs: 10_000,
         });
         await until(h.exited);
-        assert.ok(Date.now() - start >= 3000);
+        if (mode === 'ignore') assert.ok(Date.now() - start >= 3000);
+        else assert.ok(Date.now() - start < 2000);
         assert.equal(h.facts().root?.code, 3);
         assert.equal(h.facts().reason, 'root-exit');
         assert.equal(h.facts().termSent, true);

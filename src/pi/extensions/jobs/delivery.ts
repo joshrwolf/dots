@@ -1,8 +1,73 @@
+import {existsSync, readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import type {
   ExtensionAPI,
   ExtensionContext,
 } from '@earendil-works/pi-coding-agent';
-import {RECORD_TYPE, WAKE_TYPE, summary, type Job} from './protocol.ts';
+import {
+  RECORD_TYPE,
+  TAIL_PREVIEW_BYTES,
+  TAIL_PREVIEW_LINES,
+  WAKE_TYPE,
+  summary,
+  type Job,
+} from './protocol.ts';
+
+// Strip ANSI CSI/OSC/ESC sequences and C0/C1 control characters except \n and \t.
+const ANSI_PATTERN =
+  /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+const CONTROL_PATTERN = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+export function sanitizeOutputPreview(raw: string): string {
+  return raw
+    .replace(ANSI_PATTERN, '')
+    .replace(/\r/g, '')
+    .replace(CONTROL_PATTERN, '');
+}
+
+export function formatTailPreview(
+  raw: string,
+  totalBytes: number,
+  outputPath: string,
+): string | undefined {
+  const cleaned = sanitizeOutputPreview(raw).replace(/\n+$/, '');
+  if (!cleaned) return undefined;
+  const allLines = cleaned.split('\n');
+  let truncated = allLines.length > TAIL_PREVIEW_LINES;
+  const lines = allLines.slice(-TAIL_PREVIEW_LINES);
+  let text = lines.join('\n');
+  if (Buffer.byteLength(text) > TAIL_PREVIEW_BYTES) {
+    truncated = true;
+    const buf = Buffer.from(text);
+    text = buf
+      .subarray(buf.length - TAIL_PREVIEW_BYTES)
+      .toString('utf8')
+      .replace(/^\uFFFD+/, '');
+    const nl = text.indexOf('\n');
+    if (nl >= 0 && nl < text.length - 1) text = text.slice(nl + 1);
+  }
+  if (totalBytes > Buffer.byteLength(raw)) truncated = true;
+  if (!text) return undefined;
+  return truncated
+    ? `${text}\n[truncated; read ${outputPath} for full output]`
+    : text;
+}
+
+export function readTailPreview(job: Job): string | undefined {
+  if (job.artifactsEvicted) return undefined;
+  const tailPath = join(job.directory, 'tail.log');
+  if (!existsSync(tailPath)) return undefined;
+  try {
+    const raw = readFileSync(tailPath, 'utf8');
+    return formatTailPreview(
+      raw,
+      job.facts.capture.bytesSeen,
+      `${job.directory}/output.log`,
+    );
+  } catch {
+    return undefined;
+  }
+}
 
 export function registerDeliveryHooks(
   pi: ExtensionAPI,
@@ -37,7 +102,7 @@ export class CompletionDelivery {
     this.pi.sendMessage(
       {
         customType: RECORD_TYPE,
-        content: summary(job),
+        content: summary(job, readTailPreview(job)),
         display: true,
         details: {id: job.id, state: job.state, job},
       },

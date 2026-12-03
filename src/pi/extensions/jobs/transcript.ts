@@ -10,7 +10,7 @@ import {
   type Segment,
 } from '../../src/index.ts';
 import {JobSchema} from './results.ts';
-import {MAX_RETAINED, type Job} from './protocol.ts';
+import {MAX_RETAINED, unexpectedSupervisorExit, type Job} from './protocol.ts';
 import {projectJob} from './present.ts';
 
 /** Validate recorded snapshots without restore(): a historical render must not
@@ -45,8 +45,7 @@ export function jobTranscript(
     job.facts.capture.droppedBytes ||
     job.facts.capture.flushExpired ||
     job.facts.capture.capped ||
-    job.supervisorExit?.signal ||
-    (job.supervisorExit?.code ?? 0) !== 0 ||
+    unexpectedSupervisorExit(job) ||
     (job.facts.reason && job.facts.reason !== 'root-exit');
   const ordered = expanded
     ? jobs
@@ -125,14 +124,9 @@ export function jobTranscript(
             : 'warning',
       });
     if (root?.error) notices.unshift({text: root.error, severity: 'error'});
-    if (
-      job.supervisorExit?.signal ||
-      (job.supervisorExit?.code !== undefined &&
-        job.supervisorExit.code !== null &&
-        job.supervisorExit.code !== 0)
-    ) {
+    if (unexpectedSupervisorExit(job)) {
       notices.push({
-        text: `Cleanup evidence: supervisor ${job.supervisorExit.signal ?? `exit ${job.supervisorExit.code}`}; inspect /jobs.`,
+        text: `Cleanup evidence: supervisor ${job.supervisorExit!.signal ?? `exit ${job.supervisorExit!.code}`}; inspect /jobs.`,
         severity: 'warning',
       });
     }

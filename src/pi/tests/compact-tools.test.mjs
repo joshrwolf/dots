@@ -48,7 +48,7 @@ test('selected builtins and otherwise unstyled tools share the compact shell', (
     },
   });
   const original = {};
-  for (const name of ['grep', 'subagent', 'mcp__lookup', 'job_start'])
+  for (const name of ['grep', 'subagent', 'mcp__lookup', 'job_status'])
     assert.equal(resolve(name, () => original).renderShell, 'self');
   const custom = {renderCall() {}};
   assert.equal(

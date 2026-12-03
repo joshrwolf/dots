@@ -34,7 +34,6 @@ import {
 } from './records.ts';
 
 export const backgroundToolNames = [
-  'job_start',
   'job_status',
   'job_stop',
   'worker_spawn',
@@ -62,7 +61,6 @@ const wakeNames: readonly string[] = [
 ];
 const peerNames: readonly string[] = ['peer_list', 'peer_send'];
 const verbs: Record<string, string> = {
-  job_start: 'start',
   job_status: 'inspect',
   job_stop: 'stop',
   worker_spawn: 'spawn',

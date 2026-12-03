@@ -221,7 +221,10 @@ export function jobFixture(phase = 1): Job {
     job.state = 'finished';
     job.finishedAt = 3400;
     job.facts.root = {code: phase === 4 ? 1 : 0, signal: null, error: null};
-    job.supervisorExit = {code: 0, signal: null};
+    job.facts.reason = 'root-exit';
+    job.facts.termSent = true;
+    job.facts.killIntent = true;
+    job.supervisorExit = {code: null, signal: 'SIGKILL'};
     job.facts.capture.streamsEnded = true;
     job.facts.capture.prefixFlushed = true;
     job.facts.capture.tailFlushed = true;
@@ -534,7 +537,7 @@ export const scenarios: readonly Scenario[] = [
           const job = jobFixture(phase === 1 ? 1 : phase === 2 ? 4 : 3);
           job.command =
             "printf 'Checking presentation fixtures\\n'; npm test -- --reporter=spec; printf 'Check complete\\n'";
-          if (phase === 2) job.supervisorExit = {code: null, signal: 'SIGKILL'};
+          if (phase === 2) job.facts.killIntent = false;
           const goals = new PriorityRow();
           const followed = goalFixtures(
             phase === 9

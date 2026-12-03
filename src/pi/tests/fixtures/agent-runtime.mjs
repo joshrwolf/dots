@@ -89,15 +89,16 @@ async function observe(step, claim) {
   assert.equal(user.exitCode, 0);
   const file = join(agentDir, `job-${process.pid}-${step}.txt`);
   const runner = session.extensionRunner;
-  await runner
-    .getToolDefinition('job_start')
-    .execute(
-      'fixture-job',
-      {command: `${PRINT} > '${file}.tmp' && mv '${file}.tmp' '${file}'`},
-      undefined,
-      undefined,
-      runner.createToolContext('fixture-job', undefined),
-    );
+  await runner.getToolDefinition('bash').execute(
+    'fixture-job',
+    {
+      command: `${PRINT} > '${file}.tmp' && mv '${file}.tmp' '${file}'`,
+      background: true,
+    },
+    undefined,
+    undefined,
+    runner.createToolContext('fixture-job', undefined),
+  );
   for (let waited = 0; !existsSync(file); waited += 50) {
     assert.ok(waited < 10_000, `job for ${step} did not finish`);
     await delay(50);

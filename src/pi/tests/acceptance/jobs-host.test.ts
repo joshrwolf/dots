@@ -451,11 +451,11 @@ for (const reason of ['quit', 'reload', 'new', 'resume', 'fork'] as const)
       const h = await setup(async () => text(), true);
       try {
         const runner = h.session.extensionRunner;
-        const start = runner.getToolDefinition('job_start');
+        const start = runner.getToolDefinition('bash');
         assert.ok(start);
         await start.execute(
           'fixture-start',
-          {command: 'sleep 20', timeoutMs: 10_000},
+          {command: 'sleep 20', timeout: 10, background: true},
           undefined,
           undefined,
           runner.createToolContext('fixture-start', undefined),
@@ -486,7 +486,7 @@ for (const reason of ['quit', 'reload', 'new', 'resume', 'fork'] as const)
           () =>
             start.execute(
               'after-shutdown',
-              {command: 'true'},
+              {command: 'true', background: true},
               undefined,
               undefined,
               runner.createToolContext('after-shutdown', undefined),
@@ -506,7 +506,7 @@ test(
     const h = await setup(async () => text(), true);
     try {
       const runner = h.session.extensionRunner;
-      const start = runner.getToolDefinition('job_start');
+      const start = runner.getToolDefinition('bash');
       assert.ok(start);
       for (const mode of ['print', 'json'] as const) {
         runner.setUIContext(undefined, mode);
@@ -514,7 +514,7 @@ test(
           () =>
             start.execute(
               'fixture',
-              {command: 'true'},
+              {command: 'true', background: true},
               undefined,
               undefined,
               runner.createToolContext('fixture', undefined),
@@ -557,19 +557,19 @@ test(
       };
       runner.setUIContext(ui, 'tui');
       await runner.emit({type: 'session_start', reason: 'startup'});
-      const start = runner.getToolDefinition('job_start');
+      const start = runner.getToolDefinition('bash');
       const command = runner.getCommand('jobs');
       assert.ok(start && command);
       const receipt = await start.execute(
         'ui-fixture',
-        {command: 'sleep 20', timeoutMs: 10000},
+        {command: 'sleep 20', timeout: 10, background: true},
         undefined,
         undefined,
         runner.createToolContext('ui-fixture', undefined),
       );
-      const receiptData = receipt.structuredContent;
-      assert.ok(Check(JobSchema, receiptData));
-      const id = receiptData.id;
+      const receiptData = receipt.structuredContent as {job_id?: string};
+      assert.ok(receiptData.job_id);
+      const id = receiptData.job_id;
       assert.equal(widgetChanges.at(-1), true);
       const before = h.session.sessionManager.getBranch().length;
       await command.handler(id, runner.createCommandContext());
@@ -638,16 +638,16 @@ test(
   {skip: !['darwin', 'linux'].includes(process.platform), timeout: 15_000},
   async () => {
     const code = `// @options: {"timeout_ms": 10000}
-const receipt = await tools.job_start({ command: "sleep 20", timeoutMs: 10000 });
-if (typeof receipt !== "object" || receipt.state !== "accepted" || !receipt.id || !receipt.directory) throw new Error("structured receipt missing");
-const status = await tools.job_status({ id: receipt.id });
+const receipt = await tools.bash({ command: "sleep 20", timeout: 10, background: true });
+if (typeof receipt !== "object" || !receipt.job_id || !receipt.full_output_path || "exit_code" in receipt) throw new Error("structured receipt missing");
+const status = await tools.job_status({ id: receipt.job_id });
 const list = await tools.job_status({});
-const stopped = await tools.job_stop({ id: receipt.id });
-const repeated = await tools.job_stop({ id: receipt.id });
-const after = await tools.job_status({ id: receipt.id });
-if (list.jobs.length !== 1 || status.jobs[0].id !== receipt.id || after.jobs[0].stopIntent !== "stop") throw new Error("structured status missing");
+const stopped = await tools.job_stop({ id: receipt.job_id });
+const repeated = await tools.job_stop({ id: receipt.job_id });
+const after = await tools.job_status({ id: receipt.job_id });
+if (list.jobs.length !== 1 || status.jobs[0].id !== receipt.job_id || after.jobs[0].stopIntent !== "stop") throw new Error("structured status missing");
 if (stopped.state !== "stopping" || repeated.state !== "stopping") throw new Error("stop snapshots missing");
-for (const snapshot of [receipt, ...status.jobs, ...list.jobs, stopped, repeated, ...after.jobs]) {
+for (const snapshot of [...status.jobs, ...list.jobs, stopped, repeated, ...after.jobs]) {
   if (!snapshot.facts || !snapshot.facts.capture || typeof snapshot.facts.capture.bytesSeen !== "number" || typeof snapshot.facts.termSent !== "boolean" || !("observationLoss" in snapshot) || !("supervisorExit" in snapshot)) throw new Error("incomplete facts");
 }
 text("JOBS_STRUCTURED_OK");`;
@@ -663,7 +663,9 @@ text("JOBS_STRUCTURED_OK");`;
       assert.ok(result);
       assert.equal(result.isError, false, JSON.stringify(result.content));
       assert.match(JSON.stringify(result.content), /JOBS_STRUCTURED_OK/);
-      const results = h.toolResults.filter(r => r.toolName.startsWith('job_'));
+      const results = h.toolResults.filter(
+        r => r.toolName === 'bash' || r.toolName.startsWith('job_'),
+      );
       assert.equal(results.length, 6);
       for (const r of results) {
         assert.equal(r.isError, false);
@@ -674,7 +676,8 @@ text("JOBS_STRUCTURED_OK");`;
           true,
           `${r.toolName} output must match its schema`,
         );
-        assert.deepEqual(r.details, r.structuredContent);
+        if (r.toolName.startsWith('job_'))
+          assert.deepEqual(r.details, r.structuredContent);
       }
       assert.equal(
         Check(JobSchema, {...job(), command: 'x'.repeat(8193)}),
@@ -692,15 +695,16 @@ text("JOBS_STRUCTURED_OK");`;
 );
 
 test(
-  `${label}: actual registered job_start returns before completion, then wakes`,
+  `${label}: actual registered bash background: true returns before completion, then wakes with inline tail`,
   {skip: !['darwin', 'linux'].includes(process.platform), timeout: 20_000},
   async () => {
     const h = await setup(
       async n =>
         n === 1
-          ? call('job_start', {
+          ? call('bash', {
               command: "printf 'neutral fixture output\\n'",
-              timeoutMs: 5000,
+              timeout: 5,
+              background: true,
             })
           : text(),
       true,
@@ -715,6 +719,10 @@ test(
           h.requests.length === 3 &&
           !h.session.isStreaming,
       );
+      const rec = records(h)[0];
+      assert.ok(rec && rec.type === 'custom_message');
+      assert.match(String(rec.content), /neutral fixture output/);
+      assert.doesNotMatch(String(rec.content), /Cleanup evidence: TERM/);
       const entry = h.session.sessionManager
         .getBranch()
         .filter(e => e.type === 'custom' && e.customType === ENTRY_TYPE)

@@ -124,7 +124,7 @@ export function projectCodemode(frame: ToolObservation): CodemodeModel {
 function callLabel(call: Call, cwd: string | undefined): string {
   const field = ['read', 'write', 'edit'].includes(call.name)
     ? 'path'
-    : call.name === 'bash' || call.name === 'job_start'
+    : call.name === 'bash'
       ? 'command'
       : undefined;
   if (!field) return call.name;
@@ -513,7 +513,6 @@ class CodemodeView implements PresentationView<CodemodeModel> {
                 'write',
                 'edit',
                 'bash',
-                'job_start',
                 'job_status',
                 'wake',
                 'wake_cancel',

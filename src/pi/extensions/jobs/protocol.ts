@@ -5,6 +5,8 @@ import type {JobSnapshot} from './results.ts';
 // runtime dependencies because the Node-run supervisor imports it.
 export const PREFIX_BYTES = 8 * 1024 * 1024;
 export const TAIL_BYTES = 64 * 1024;
+export const TAIL_PREVIEW_LINES = 20;
+export const TAIL_PREVIEW_BYTES = 4 * 1024;
 export const PENDING_BYTES = 256 * 1024;
 export const CHUNK_BYTES = 64 * 1024;
 export const GRACE_MS = 3000;
@@ -31,8 +33,10 @@ export type OwnerMessage =
       cwd: string;
       directory: string;
       timeoutMs: number;
+      stream?: boolean;
     }
-  | {type: 'stop'; reason: 'stop' | 'owner-shutdown'};
+  | {type: 'promote'; timeoutMs: number}
+  | {type: 'stop'; reason: 'stop' | 'timeout' | 'owner-shutdown'};
 export function emptyCapture(): CaptureFacts {
   return {
     bytesSeen: 0,
@@ -69,20 +73,78 @@ export function snapshot(job: Job): Job {
   return structuredClone(job);
 }
 
-export function summary(job: Job): string {
+export function unexpectedSupervisorExit(job: Job): boolean {
+  if (!job.supervisorExit) return false;
+  return !(job.facts.killIntent && job.supervisorExit.signal === 'SIGKILL');
+}
+
+export function formatElapsed(
+  startedAt: number,
+  finishedAt: number | null,
+  now = Date.now(),
+): string {
+  const ms = Math.max(0, (finishedAt ?? now) - startedAt);
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 1) return '<1s';
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = seconds % 60;
+  if (minutes < 60)
+    return remSeconds ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes ? `${hours}h ${remMinutes}m` : `${hours}h`;
+}
+
+export function summary(job: Job, tail?: string): string {
   const root = job.facts.root;
   const outcome = root
     ? (root.error ??
       (root.signal ? `signal ${root.signal}` : `exit ${root.code}`))
     : 'root outcome unobserved';
-  return (
-    `${job.id}: ${job.state}; ${outcome}; stop intent ${job.stopIntent ?? 'none'}; cleanup reason ${job.facts.reason ?? 'none'}\n` +
-    `Command: ${job.command.slice(0, 256)}${job.command.length > 256 ? '… (command preview limited)' : ''}\n` +
-    `Cleanup evidence: TERM ${job.facts.termSent ? 'sent' : 'unobserved'}, group KILL ${job.facts.killIntent ? 'intent recorded' : 'unobserved'}, supervisor ${job.supervisorExit?.signal ?? job.supervisorExit?.code ?? 'not observed exiting'}. No universal containment guarantee.\n` +
-    `Capture: ${job.facts.capture.bytesSeen} bytes seen, ${job.facts.capture.prefixBytes} prefix bytes written; capped=${job.facts.capture.capped}, dropped=${job.facts.capture.droppedBytes}, streamsEnded=${job.facts.capture.streamsEnded}, prefixFlushed=${job.facts.capture.prefixFlushed}, tailFlushed=${job.facts.capture.tailFlushed}, flushExpired=${job.facts.capture.flushExpired}${job.facts.capture.error ? `; ${job.facts.capture.error}` : ''}.\n` +
-    (job.observationLoss ? `Observation lost: ${job.observationLoss}\n` : '') +
-    (job.artifactsEvicted
-      ? 'Output artifacts evicted.'
-      : `Output prefix: ${job.directory}/output.log\nRecent tail: ${job.directory}/tail.log`)
-  );
+  const elapsed =
+    job.finishedAt !== null
+      ? ` in ${formatElapsed(job.startedAt, job.finishedAt)}`
+      : '';
+  const headerParts = [`${job.id}: ${job.state}${elapsed}`, outcome];
+  if (job.stopIntent) headerParts.push(`stop intent ${job.stopIntent}`);
+  if (job.facts.reason && job.facts.reason !== 'root-exit')
+    headerParts.push(`cleanup reason ${job.facts.reason}`);
+  const lines = [
+    headerParts.join('; '),
+    `Command: ${job.command.slice(0, 256)}${job.command.length > 256 ? '… (command preview limited)' : ''}`,
+  ];
+  const abnormalCleanup =
+    unexpectedSupervisorExit(job) ||
+    job.state === 'unknown' ||
+    Boolean(job.observationLoss) ||
+    Boolean(job.stopIntent) ||
+    (Boolean(job.facts.reason) && job.facts.reason !== 'root-exit');
+  if (abnormalCleanup) {
+    lines.push(
+      `Cleanup evidence: TERM ${job.facts.termSent ? 'sent' : 'unobserved'}, group KILL ${job.facts.killIntent ? 'intent recorded' : 'unobserved'}, supervisor ${job.supervisorExit?.signal ?? job.supervisorExit?.code ?? 'not observed exiting'}.`,
+    );
+  }
+  const c = job.facts.capture;
+  const abnormalCapture =
+    c.capped ||
+    c.droppedBytes > 0 ||
+    c.flushExpired ||
+    Boolean(c.error) ||
+    (!live(job) && (!c.streamsEnded || !c.prefixFlushed || !c.tailFlushed));
+  if (abnormalCapture) {
+    lines.push(
+      `Capture: ${c.bytesSeen} bytes seen, ${c.prefixBytes} prefix bytes written; capped=${c.capped}, dropped=${c.droppedBytes}, streamsEnded=${c.streamsEnded}, prefixFlushed=${c.prefixFlushed}, tailFlushed=${c.tailFlushed}, flushExpired=${c.flushExpired}${c.error ? `; ${c.error}` : ''}.`,
+    );
+  }
+  if (job.observationLoss)
+    lines.push(`Observation lost: ${job.observationLoss}`);
+  if (job.artifactsEvicted) {
+    lines.push('Output artifacts evicted.');
+  } else {
+    lines.push(`Output: ${job.directory}/output.log`);
+    if (c.capped) lines.push(`Recent tail: ${job.directory}/tail.log`);
+  }
+  if (tail) lines.push(`Output tail:\n${tail}`);
+  return lines.join('\n');
 }

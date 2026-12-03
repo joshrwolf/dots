@@ -156,16 +156,21 @@ identity. See [tasks](tasks.md) and [documents](documents.md).
 ## Jobs
 
 `/jobs` inspects finite session-owned Bash commands, outcomes and captured output.
-Jobs support neither PTYs nor stdin, service supervision or reload survival.
-They require a live TUI/RPC session, not one-shot print mode.
+`bash` runs in the foreground by default; `background: true` starts an async job
+directly, and `Ctrl+Shift+B`, `/bg`, or an expired foreground `timeout` promotes
+a running foreground `bash` command into a background job without restarting it
+(up to 4 active slots). Jobs support neither PTYs nor stdin, service supervision
+or reload survival. Background jobs require a live TUI/RPC session, not one-shot
+print mode.
 
-Aborting an agent response does not stop an admitted job; use `job_stop`.
+Aborting an agent response does not stop an admitted or promoted job; use
+`job_stop`. Completions arrive as events with a bounded sanitized output tail.
 Root exit, stop intent, cleanup and capture completeness are separate facts.
 Process-group cleanup cannot contain every detached descendant. Historical jobs
 are inspection-only, never resumed. Output retains a bounded prefix and tail
-under `~/.pi/agent/dots/jobs/`; check capture warnings before treating it as complete.
-Startup removes other runtimes' output a week after their last job started;
-their history then reports the artifacts as evicted.
+under `~/.pi/agent/dots/jobs/`; check capture warnings before treating it as
+complete. Startup removes other runtimes' output a week after their last job
+started; their history then reports the artifacts as evicted.
 
 ## Wakes
 

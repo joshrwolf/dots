@@ -50,10 +50,10 @@ export function transcript(
     observationLoss: null,
   };
   const call = tool(
-    'job_start',
-    {command: job.command},
+    'bash',
+    {command: job.command, background: true},
     summary(accepted),
-    accepted,
+    {background: true, job: accepted},
   );
   const completion = new CustomMessageComponent(
     {
