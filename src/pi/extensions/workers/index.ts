@@ -91,6 +91,7 @@ import {rexDo} from '../rex/index.ts';
 import {
   addCost,
   assistantResponse,
+  parseUsage,
   usageCost,
   settledOutcome,
   type AssistantResponse,
@@ -1161,14 +1162,28 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
         worker.lastEventAt = Date.now();
         widget();
         return;
-      case 'compaction_end':
+      case 'compaction_end': {
         worker.phase = undefined;
         worker.contextTokens = record.result?.estimatedTokensAfter ?? null;
         // Summarizing is billed like any response.
         Object.assign(worker, addCost(worker, usageCost(record.result?.usage)));
+        const compactionUsage = parseUsage(record.result?.usage);
+        if (compactionUsage && worker.model) {
+          const slash = worker.model.indexOf('/');
+          if (slash > 0 && slash < worker.model.length - 1) {
+            pi.appendUsage({
+              kind: 'subagent',
+              provider: worker.model.slice(0, slash),
+              model: worker.model.slice(slash + 1),
+              usage: compactionUsage,
+              note: `${worker.label} (compaction)`,
+            });
+          }
+        }
         worker.lastEventAt = Date.now();
         widget();
         return;
+      }
       case 'auto_retry_start': {
         const error = record.errorMessage.split('\n', 1)[0];
         worker.phase = label(
@@ -1205,6 +1220,15 @@ export default function (pi: ExtensionAPI, options: WorkersOptions = {}) {
           )
             worker.tokens = worker.contextTokens = response.tokens;
           Object.assign(worker, addCost(worker, response));
+          if (response.usage && response.provider && response.model) {
+            pi.appendUsage({
+              kind: 'subagent',
+              provider: response.provider,
+              model: response.model,
+              usage: response.usage,
+              note: worker.label,
+            });
+          }
           // A heading also arrives with the final message, for a run with no streamed thinking_end.
           for (const thinking of response.thinking) {
             const heading = thinkingHeading(thinking);

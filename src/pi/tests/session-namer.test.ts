@@ -198,7 +198,11 @@ function makeHarness(options: {
     setSessionName: (name: string) => {
       piName = name;
     },
+    appendUsage: (record: unknown) => {
+      usageEntries.push(record);
+    },
   };
+  const usageEntries: unknown[] = [];
 
   const run = async (file: string, args: readonly string[]) => {
     if (file === 'git') {
@@ -247,7 +251,28 @@ function makeHarness(options: {
           cost: {input: 0.1, output: 0.5},
         },
       ],
-      complete: async (_model: {provider: string; id: string}) => {
+      complete: async (
+        _model: {provider: string; id: string},
+      ): Promise<{
+        stopReason: string;
+        provider?: string;
+        model?: string;
+        usage?: {
+          input: number;
+          output: number;
+          cacheRead: number;
+          cacheWrite: number;
+          totalTokens: number;
+          cost: {
+            input: number;
+            output: number;
+            cacheRead: number;
+            cacheWrite: number;
+            total: number;
+          };
+        };
+        content: {type: string; text: string}[];
+      }> => {
         completeCount++;
         const next = queue.shift() ?? {
           title: 'default-slug',
@@ -256,6 +281,22 @@ function makeHarness(options: {
         };
         return {
           stopReason: 'stop',
+          provider: _model.provider,
+          model: _model.id,
+          usage: {
+            input: 120,
+            output: 30,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 150,
+            cost: {
+              input: 0.000012,
+              output: 0.000015,
+              cacheRead: 0,
+              cacheWrite: 0,
+              total: 0.000027,
+            },
+          },
           content: [{type: 'text', text: JSON.stringify(next)}],
         };
       },
@@ -272,6 +313,7 @@ function makeHarness(options: {
   return {
     handlers,
     emitted,
+    usageEntries,
     rexCalls,
     branch,
     ctx,
@@ -315,6 +357,11 @@ test('names immediately on first user prompt, renames single-tab Rex window + se
   assert.equal(h.getPiName(), 'auth-retry-fix');
   assert.equal(h.getRexWindows()[0]!.label, 'auth-retry-fix');
   assert.equal(h.getRexSessionLabel(), 'auth-retry-fix');
+  assert.equal(h.usageEntries.length, 1);
+  assert.equal(
+    (h.usageEntries[0] as {kind: string}).kind,
+    'session-namer',
+  );
   assert.deepEqual(h.emitted[h.emitted.length - 1], {
     sessionName: 'auth-retry-fix',
     summary: 'Debugging retry backoff in auth token refresh.',

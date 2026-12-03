@@ -526,6 +526,7 @@ test('blocking waits are offered only outside the interactive TUI', async () => 
       events: {on() {}, emit() {}},
       sendMessage() {},
       appendEntry() {},
+      appendUsage() {},
       getSettings: () => ({}),
     };
     register(pi);

@@ -33,9 +33,9 @@
     "check": "pnpm run typecheck && pnpm run test"
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": ">=1.7.0",
-    "@earendil-works/pi-coding-agent": ">=1.7.0",
-    "@earendil-works/pi-tui": ">=1.7.0",
+    "@earendil-works/pi-ai": ">=1.8.0",
+    "@earendil-works/pi-coding-agent": ">=1.8.0",
+    "@earendil-works/pi-tui": ">=1.8.0",
     "typebox": "*"
   },
   "dependencies": {

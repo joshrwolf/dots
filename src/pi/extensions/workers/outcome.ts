@@ -1,3 +1,4 @@
+import type {Usage} from '@earendil-works/pi-ai';
 import {fields} from './protocol.ts';
 
 // A child run is identified by its assistant message_end, not by the RPC
@@ -17,8 +18,73 @@ export interface AssistantReading extends AssistantResponse {
   cost?: number;
   /** Set when that total is the provider's billed cost rather than a catalog estimate. */
   costBilled?: true;
+  /** Provider and model reported by the assistant message, when present. */
+  provider?: string;
+  model?: string;
+  /** Validated usage record for `pi.appendUsage()`, when non-empty. */
+  usage?: Usage;
   /** Completed reasoning blocks, in order. */
   thinking: string[];
+}
+
+function finiteNonNegative(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/** Validates a wire usage payload at the RPC boundary for `pi.appendUsage()`. */
+export function parseUsage(raw: unknown): Usage | undefined {
+  const usage = fields(raw);
+  const costs = fields(usage?.cost);
+  if (!usage || !costs) return undefined;
+  const input = finiteNonNegative(usage.input);
+  const output = finiteNonNegative(usage.output);
+  const cacheRead = finiteNonNegative(usage.cacheRead);
+  const cacheWrite = finiteNonNegative(usage.cacheWrite);
+  const totalTokens = finiteNonNegative(usage.totalTokens);
+  const costInput = finiteNonNegative(costs.input);
+  const costOutput = finiteNonNegative(costs.output);
+  const costCacheRead = finiteNonNegative(costs.cacheRead);
+  const costCacheWrite = finiteNonNegative(costs.cacheWrite);
+  const costTotal = finiteNonNegative(costs.total);
+  if (
+    input === undefined ||
+    output === undefined ||
+    cacheRead === undefined ||
+    cacheWrite === undefined ||
+    totalTokens === undefined ||
+    costInput === undefined ||
+    costOutput === undefined ||
+    costCacheRead === undefined ||
+    costCacheWrite === undefined ||
+    costTotal === undefined
+  )
+    return undefined;
+  if (totalTokens === 0 && costTotal === 0) return undefined;
+  const cacheWrite1h = finiteNonNegative(usage.cacheWrite1h);
+  const reasoning = finiteNonNegative(usage.reasoning);
+  const imageOutput = finiteNonNegative(usage.imageOutput);
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    ...(cacheWrite1h !== undefined ? {cacheWrite1h} : {}),
+    ...(reasoning !== undefined ? {reasoning} : {}),
+    ...(imageOutput !== undefined ? {imageOutput} : {}),
+    totalTokens,
+    cost: {
+      input: costInput,
+      output: costOutput,
+      cacheRead: costCacheRead,
+      cacheWrite: costCacheWrite,
+      total: costTotal,
+      ...(typeof costs.totalFromProvider === 'boolean'
+        ? {totalFromProvider: costs.totalFromProvider}
+        : {}),
+    },
+  };
 }
 
 export function assistantResponse(
@@ -30,6 +96,7 @@ export function assistantResponse(
   const parts = Array.isArray(record.content) ? record.content.map(fields) : [];
   const usage = fields(record.usage);
   const tokens = usage?.totalTokens;
+  const parsedUsage = parseUsage(record.usage);
   return {
     stopReason: record.stopReason,
     text: parts
@@ -50,6 +117,13 @@ export function assistantResponse(
     ...(typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0
       ? {tokens}
       : {}),
+    ...(typeof record.provider === 'string' && record.provider
+      ? {provider: record.provider}
+      : {}),
+    ...(typeof record.model === 'string' && record.model
+      ? {model: record.model}
+      : {}),
+    ...(parsedUsage ? {usage: parsedUsage} : {}),
     ...usageCost(usage),
   };
 }

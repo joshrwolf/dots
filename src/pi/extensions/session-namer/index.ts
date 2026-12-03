@@ -267,6 +267,17 @@ export default function sessionNamer(
           },
         );
         if (generation !== flight.generation) return;
+        if (
+          response.usage &&
+          (response.usage.totalTokens > 0 || response.usage.cost.total > 0)
+        ) {
+          pi.appendUsage({
+            kind: 'session-namer',
+            provider: response.provider,
+            model: response.model,
+            usage: response.usage,
+          });
+        }
         if (response.stopReason === 'error') {
           failedModels.add(key);
           continue;
