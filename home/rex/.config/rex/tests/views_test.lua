@@ -327,10 +327,10 @@ return {
   end,
 
   ["open refuses when the picker is not installed"] = function(t)
+    local fake = fake_rex.install(t, world({}))
     t.stub(process, "which", function()
       return nil
     end)
-    local fake = fake_rex.install(t, world({}))
     expect.fails(function()
       views.open({ title = "go", view = "go_view", at = { session_id = "s", block_id = "pane" } })
     end, "dots-pick is not installed on the command path")

@@ -581,7 +581,7 @@ Usage: dots github [OPTIONS] <COMMAND>
 Commands:
   pr       Inspect combined PR readiness (CI, reviews, comments, threads) or emit a wake digest
   ci       Inspect PR, ref, commit, or workflow-run CI and retrieve failure evidence
-  reviews  Inspect unresolved PR review threads and read exact conversations
+  reviews  Inspect, reply to, and resolve PR review threads
   watch    Keep an agent-curated list of PRs with cached status
 
 Options:
@@ -872,7 +872,7 @@ Options:
 ## dots github reviews
 
 ```text
-Read-only review-thread investigation. Defaults to unresolved threads, including outdated feedback. Opening-comment previews are not full conversations. Follow the returned thread command for replies and reviewed diff context. Use --json for agent workflows. General PR discussion, review submission, replies, resolution, and merging remain with gh or GitHub. Fresh lists traverse at most 1000 threads; conversations at most 200 comments. Query errors and incomplete traversals fail explicitly. Saved observations expire after five minutes; paging requires local credential/keychain access but makes no GitHub requests. Refresh preserves the filter and page size and restarts at offset zero. JSON has_more indicates continuation; complete means this page contains the entire matching collection.
+Review-thread investigation and thread actions. Defaults to unresolved threads, including outdated feedback. Opening-comment previews are not full conversations; follow the returned thread command for replies and reviewed diff context. Use `reply` (optionally with `--resolve`) and `resolve` with the exact `ThreadRef` emitted by `dots github pr` or `dots github reviews`. Use --json for agent workflows. Fresh lists traverse at most 1000 threads; conversations at most 200 comments. Query errors and incomplete traversals fail explicitly. Saved observations expire after five minutes; paging requires local credential/keychain access but makes no GitHub requests. Refresh preserves the filter and page size and restarts at offset zero. JSON has_more indicates continuation; complete means this page contains the entire matching collection.
 
 Usage: dots github reviews [OPTIONS]
        dots github reviews <COMMAND>
