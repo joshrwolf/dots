@@ -1,115 +1,97 @@
 ---
 name: ship-it
-description: Commit, push and create or update PRs when authorized, including when the user says "ship it". "Ship it and rip it" adds CI/review iteration until ready for human review.
+description: Commit, push, open or update PRs, and shepherd them through CI and automated reviews until merge-ready ("ship it", "ship it and rip it"). Do not use for unrequested merges, auto-merge, or deployments.
 ---
 
 # Ship it
 
-Publish the relevant work to the agreed finish line. Read the actual user
-request and repository instructions; loading this skill grants no authority.
-For goal work, use `goals` for the mandate, task state and handoff.
-Do not ask again for actions already authorized. Small shipments need no goal.
-
-Load `shipping-context` when available for private environment and company
-guidance. Use `dots` for supported evidence, review and PR watch workflows;
-installed help owns command syntax. Repository policy may call for direct
-publication without a PR—do not manufacture one.
+Publish the relevant work and shepherd the PR to merge-readiness. Loading this
+skill grants no authority; honor the user's request and repository policy
+(direct push without a PR when policy calls for it). For goal work, use `goals`
+for the mandate and handoff. Load `shipping-context` when available for private
+host and company guidance.
 
 ## Finish line
 
-- **Ship it:** authorizes relevant commits, push and PR creation/update. Publish,
-  enroll any PR in the dots watch list, report its link and stop.
-- **Ship it and rip it:** additionally authorizes relevant fixes, CI retries,
-  automated-review enrollment, factual feedback replies and resolution of
-  verified-fixed threads where repository policy permits. Continue through
-  [monitored shipping](references/monitored-flow.md) until ready for human review.
+- **Default (`ship it` / `ship it and rip it` / any authorized PR):** commit,
+  push, create/update the PR, enroll with `dots github watch add <url> --json`,
+  shepherd through CI and automated reviews until merge-ready, then notify the
+  user with the PR link and verdict.
+- **Merge when ready:** merge once required CI is green and required approvals
+  are satisfied **only** when explicitly authorized by the user.
+- **Publish-only:** stop right after opening/updating only if asked for a draft
+  or publish-only.
 
-A goal mandate or explicit request can select either endpoint without a trigger
-phrase. Watching CI alone does not authorize fixes or replies. Neither mode
-permits remote PR merge, auto-merge, deployment or policy changes. Do not ping
-people or request reviewers without separate authorization.
+## Hard limits
 
-## Route publication
+- Never merge without explicit authorization, enable auto-merge, deploy, or ping
+  people / request human reviewers unprompted.
+- Never push to `upstream` in a fork workflow, blind force-push, disable or
+  substitute commit signing, or improvise credentials.
+- Prefix AI-generated **PR bodies and comments/replies** with `:robot:`—**never
+  PR titles**.
 
-Confirm repository identities from remotes, push URLs and repository metadata.
-In a fork workflow, push to the user's fork and target its parent; conventional
-names are `origin` and `upstream`. Never push to upstream merely because access
-allows it. A missing remote does not establish repository identity; ask only
-when the destination remains ambiguous.
+## Route, commit, and publish
 
-Use explicit push and PR destinations. Resolve the base from the request or
-repository conventions, otherwise use the target's default branch. With `gh`,
-specify target repository, base and source owner/branch instead of relying on
-automatic selection or push behavior.
+1. **Route:** Confirm remotes and push URLs. In a fork workflow, push to
+   `origin` and target `upstream` with explicit repository, base, and source
+   owner/branch. Update an existing PR for that branch (or shared write set)
+   rather than duplicating it; default new PRs to ready unless asked for a
+   draft, and preserve existing draft state.
+2. **Commit & verify:** Stage only relevant work, run repository checks, and
+   honor configured signing on every commit/amend/rebase. Use
+   `--force-with-lease` only after reconciling remote updates. Fail closed
+   (`set -e`; verify push succeeded and remote head moved before creating a PR
+   or replying).
+3. **Describe & verify:** Explain purpose, why it matters, and material
+   limitations (with issue `Closes`/`Refs`; no file inventories or unrequested
+   test sections). Pass multiline bodies via `--body-file`. Verify with:
+   ```sh
+   gh pr view <url> --json baseRefName,headRefOid,headRepositoryOwner,isDraft,title
+   dots github watch add <url> --json
+   ```
 
-Update an existing PR from that source branch rather than duplicating it.
-Follow-up work sharing a write set with an open PR extends that PR; separate
-PRs must be independently mergeable. Default new PRs to ready for review unless
-asked for a draft, and preserve an existing PR's draft status.
+## Shepherd through CI and the bot swarm
 
-## Commit and verify
+Use `dots github pr <url>` for the combined PR view (state, head SHA, merge
+state, review decision, non-passing checks with `Details:` links, top-level
+reviews, issue comments, and unresolved threads with `ThreadRef`s).
 
-Inspect the working tree and full change against the intended base. Commit only
-relevant work, preserve unrelated changes and run appropriate repository checks,
-reusing applicable results. Prefer coherent commits: amend small corrections
-when appropriate and retain substantive review responses or distinct changes.
-Use `--force-with-lease` for authorized rewrites against a verified destination;
-reconcile unexpected remote updates first.
-
-Honor configured signing for every commit-producing operation, including
-amendments and rebases. Do not enable signing elsewhere, disable it, substitute
-another method or change identity to evade a failure. Missing access needs the
-user or environment owner, not improvised login or credential transfer.
-
-A yielded tool with a live commit process is not a timeout; wait on that process.
-If committing or signing times out, abort any in-progress rebase, stop
-publication and wait for an explicit retry instruction. Before retrying, inspect
-process and Git state for a late completion.
-
-Gate pushes on successful commit creation and required signature verification.
-Scripts fail closed: use `set -e`, explicit non-zero verification failures and
-success-dependent chaining. Before creating a PR or claiming a published fix,
-verify push success and the intended remote head. A failed commit must never
-lead to a reply or thread resolution naming an old SHA as the fix.
-
-## Describe and publish
-
-Use actual issue context and repository conventions for links and closing
-keywords. Explain the final change's purpose, why it matters and material
-limitations—not file inventories, conversation history or local-test lists.
-Include a testing section only when explicitly requested. For an existing PR,
-review the whole diff and replace stale title/description text while preserving
-required policy trailers.
-
-Prefix AI-generated descriptions and authorized comments/replies with `:robot:`.
-For multiline `gh` descriptions, write exact Markdown to a temporary file and
-pass `--body-file`. Verify the published target, base, source branch, head and
-description.
-
-Enroll created or updated PRs with `dots github watch add <url> --json` (and
-inspect PR review threads with `dots github reviews`, not `gh pr view --json reviewThreads`).
-Verify the published PR target, base, head, and body with
-`gh pr view <url> --json baseRefName,headRefOid,headRepositoryOwner,isDraft,title`.
-If watch enrollment fails, report that separately from publication and retry
-only enrollment, never PR creation. Watch enrollment does not authorize
-monitoring.
+- **Poll & debounce:** set bounded `wake` checks on
+  `dots github pr <url> --digest` (`on: change`) so every tick tracks CI,
+  reviews, comments, threads, and merge state. Size the interval to the repo's
+  actual CI and reviewer cadence (shorter for fast CI, longer to debounce
+  multi-bot review waves on slow CI, with backoff on long runs). Wait for the
+  review wave to settle on the current head (`status:"done"` / reviewers at
+  `@ <head>`) before pushing fixes; fast-path only deterministic
+  compile/lint/test failures.
+- **Bot swarm & human-owned bots:** automated reviewers often post under human
+  GitHub accounts (review banners, bot personas, per-commit reviews)—treat them
+  as bots, not authoritative human mandates. Stay in control of the PR: judge
+  each comment on its merits against the PR's goal, repo idioms, and the cost
+  of another CI/review cycle. Never assume a bot is right—it is fine to say no
+  with brief technical rationale, skip low-value nits when the PR is otherwise
+  good, or solve the underlying problem a better way than suggested (including
+  a larger cleanup rather than a bandaid).
+- **Replies, resolution & stuck gates:** reply concisely with `:robot:` and
+  resolve bot threads—including human-owned bots—with
+  `dots github reviews reply <ref> --body ":robot: ..." --resolve` (or
+  `resolve <ref>`). Leave threads open only for genuine human reviewers. If a
+  human-owned bot stays stuck blocking merge with `CHANGES_REQUESTED` on an
+  objection you disagree with, escalate to the user instead of caving.
+- **Split CI & readiness:** diagnose Actions with `dots github ci` and external
+  providers (`Details:` links) with `shipping-context`. Separate blocking vs.
+  advisory failures, rebase on base drift, and never re-sign an already-signed
+  commit for a remote signing-check flake. Confirm readiness with a fresh
+  `dots github pr <url>` check; cancel wakes when done. For multi-PR campaigns,
+  keep a concise running status of ready, blocked, and merged PRs.
 
 ## Error recovery
 
-| Failure | Action |
+| Failure / blocker | Action |
 |---|---|
-| Commit or signing times out | Check `ps` and `git status` for a late completion; if an in-progress rebase exists, run `git rebase --abort`, stop publication, and wait for the user. |
-| `git push` rejected (non-fast-forward or lease mismatch) | Fetch and inspect `git ls-remote` + remote commits before rebasing or retrying `--force-with-lease`; never blind force-push. |
-| `gh pr create` / `gh pr edit` fails | Inspect `gh pr list --head <branch>` before retrying to avoid duplicate PRs; if `gh pr create` hangs on a repository, create via `gh api -X POST repos/<owner>/<repo>/pulls --input <json>`. |
+| Commit or signing times out | Wait if the process is still running; on timeout check `ps` and `git status` for late completion, run `git rebase --abort` if rebasing, stop publication, and wait for the user. |
+| `git push` rejected | Fetch and inspect `git ls-remote` + remote commits before rebasing or retrying `--force-with-lease`. |
+| `gh pr create` / `gh pr edit` fails or hangs | Check `gh pr list --head <branch>` before retrying; if `gh pr create` hangs, create via `gh api -X POST repos/<owner>/<repo>/pulls --input <json>`. |
 | `dots github watch add` fails | Report publication separately and retry only `dots github watch add <url> --json`; never recreate the PR. |
-| Missing auth, signing access, or ambiguous target remote | Stop and ask the user in chat; never disable signing or improvise credentials. |
-
-## Stop or hand off
-
-For access, decisions, human-only dispositions or exhausted recovery, ask
-directly in chat. For goal work, follow `goals` for holding the affected tasks
-rather than duplicating it here.
-
-Report the published link and material caveats at the agreed endpoint.
-Distinguish published from CI/review-ready; monitored work continues until its
-readiness check passes or a concrete blocker requires the user.
+| Missing auth, ambiguous remote, stuck invalid `CHANGES_REQUESTED`, or human-only gate | Stop and ask directly in chat, reporting the PR link, inspected SHA, CI/review state, and exact input needed. |

@@ -1,6 +1,7 @@
 //! Agent-facing command parsing and presentation over shared domain operations.
 mod agent;
 mod command;
+mod github_pr;
 mod github_reviews;
 mod goal_brief;
 mod goal_graph;
@@ -203,28 +204,45 @@ fn dispatch(environment: &Environment<'_>, cli: Cli, out: &mut dyn Write) -> Res
             repo,
             no_cache,
             command,
-        } => {
-            let directory = environment.directory(cli.directory)?;
-            let provider = || {
-                let provider = GitHub::with_transport(&directory, environment.github);
-                match &environment.cache {
-                    Some(cache) if !no_cache => provider.with_cache(cache),
-                    _ => provider,
-                }
-            };
-            match command {
-                GitHubCommand::Ci(args) => ci(&provider(), *args, repo.as_ref(), cli.json),
-                GitHubCommand::Reviews(args) => {
-                    github_reviews::run(&provider(), *args, repo.as_ref(), cli.json)
-                }
-                GitHubCommand::Watch { command } => {
-                    anyhow::ensure!(
-                        repo.is_none() && !no_cache,
-                        "the watch list names PRs by URL and keeps its own cache; --repo and --no-cache do not apply"
-                    );
-                    watch(environment, &directory, command, cli.json, out)
-                }
-            }
+        } => dispatch_github(
+            environment,
+            cli.directory,
+            repo.as_ref(),
+            no_cache,
+            command,
+            cli.json,
+            out,
+        ),
+    }
+}
+
+fn dispatch_github(
+    environment: &Environment<'_>,
+    directory: Option<PathBuf>,
+    repo: Option<&github_inspect::Repository>,
+    no_cache: bool,
+    command: GitHubCommand,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<String> {
+    let directory = environment.directory(directory)?;
+    let provider = || {
+        let provider = GitHub::with_transport(&directory, environment.github);
+        match &environment.cache {
+            Some(cache) if !no_cache => provider.with_cache(cache),
+            _ => provider,
+        }
+    };
+    match command {
+        GitHubCommand::Pr(args) => github_pr::run(&provider(), &args, repo, json),
+        GitHubCommand::Ci(args) => ci(&provider(), *args, repo, json),
+        GitHubCommand::Reviews(args) => github_reviews::run(&provider(), *args, repo, json),
+        GitHubCommand::Watch { command } => {
+            anyhow::ensure!(
+                repo.is_none() && !no_cache,
+                "the watch list names PRs by URL and keeps its own cache; --repo and --no-cache do not apply"
+            );
+            watch(environment, &directory, command, json, out)
         }
     }
 }

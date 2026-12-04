@@ -758,6 +758,11 @@ pub(crate) enum DepCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum GitHubCommand {
+    /// Inspect combined PR readiness (CI, reviews, comments, threads) or emit a wake digest
+    #[command(
+        long_about = "Single-query PR readiness view covering state, head SHA, merge state, review decision, non-passing CI checks with provider links, latest top-level reviews per author, recent issue comments, and unresolved review threads with exact ThreadRefs.\nPass a PR URL or number positionally or via --pr, or omit both to inspect the current branch's PR.\nUse --digest for a deterministic, timestamp-free fingerprint suitable for `wake --on change`."
+    )]
+    Pr(GitHubPrArgs),
     /// Inspect PR, ref, commit, or workflow-run CI and retrieve failure evidence
     #[command(
         long_about = "Inspect CI for a PR, remote ref, commit, or exact workflow run/attempt.\nRead-only; uses existing gh authentication.\nWith no subcommand, inspect the current branch's PR. Use --pr URL for another PR, --ref main or --sha SHA with --repo, or --run RUN_URL [--attempt N].\nA ref selects its current commit, not the latest historical/scheduled run. Use gh run list for run discovery; pass a run URL here for diagnosis.\nDetails default to failed, cancelled, unknown and pending checks. --all includes passing/skipped checks; --name TEXT searches check names across all states. Both remain paged; summary always covers every check.\nFailed or pending CI is data, not a command error. No checks does not mean CI passed.\nFollow returned commands rather than constructing job references or selecting the latest run."
@@ -830,6 +835,19 @@ pub(crate) enum WatchCommand {
 
 fn pull_request_url(value: &str) -> Result<github_watch::PullRequestUrl, String> {
     github_watch::PullRequestUrl::parse(value).map_err(|error| error.to_string())
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct GitHubPrArgs {
+    /// PR URL or number; defaults to the current branch's PR
+    #[arg(value_name = "URL_OR_NUMBER")]
+    pub target: Option<String>,
+    /// Explicit PR URL or number (alternative to positional argument)
+    #[arg(long, value_name = "URL_OR_NUMBER", conflicts_with = "target")]
+    pub pr: Option<String>,
+    /// Deterministic, timestamp-free readiness fingerprint for `wake --on change`
+    #[arg(long)]
+    pub digest: bool,
 }
 
 #[derive(Debug, Args)]
@@ -973,17 +991,15 @@ pub(crate) enum PapercutCommand {
     /// Record a concrete skill, CLI, or workflow defect observed during a session
     Add {
         /// Skill name, CLI, or tool that caused the friction (e.g. `ship-it`, `worktrees`, `dots`)
-        #[arg(long)]
         target: String,
+        /// What actually happened (error message, silent wrong result, or wasted loop)
+        actual: String,
         /// Exact command or step attempted
         #[arg(long)]
-        tried: String,
+        tried: Option<String>,
         /// What the skill, help text, or workflow led you to expect
         #[arg(long)]
-        expected: String,
-        /// What actually happened (error message, silent wrong result, or timeout)
-        #[arg(long)]
-        actual: String,
+        expected: Option<String>,
         /// Workaround used to continue, if any
         #[arg(long)]
         workaround: Option<String>,
@@ -1033,6 +1049,40 @@ pub(crate) enum GitHubReviewCommand {
         long_about = "Read an exact review conversation. Diff context appears only at offset zero; later pages provide context_command to recover it. original_commit_id identifies the original reviewed revision; commit_id is GitHub's current comment association and may be a later commit. full_diff_hunk_command retrieves the untruncated review hunk, not surrounding file source. Use gh or the checkout for broader context. has_more indicates another page; complete means all comments are in this page. Snapshot reads need local credentials but make no GitHub requests."
     )]
     Thread(GitHubReviewThreadArgs),
+    /// Reply to an exact review thread, optionally resolving it
+    Reply(GitHubReviewReplyArgs),
+    /// Resolve an exact review thread
+    Resolve(GitHubReviewResolveArgs),
+}
+#[derive(Debug, Args)]
+pub(crate) struct GitHubReviewReplyArgs {
+    /// Exact `ThreadRef` emitted by `dots github pr` or `dots github reviews`
+    #[arg(conflicts_with = "repo")]
+    pub reference: github_inspect::reviews::ThreadRef,
+    /// Reply text (mutually exclusive with --body-file)
+    #[arg(
+        long,
+        conflicts_with = "body_file",
+        required_unless_present = "body_file"
+    )]
+    pub body: Option<String>,
+    /// File containing UTF-8 reply Markdown
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with = "body",
+        required_unless_present = "body"
+    )]
+    pub body_file: Option<PathBuf>,
+    /// Resolve the thread immediately after posting the reply
+    #[arg(long)]
+    pub resolve: bool,
+}
+#[derive(Debug, Args)]
+pub(crate) struct GitHubReviewResolveArgs {
+    /// Exact `ThreadRef` emitted by `dots github pr` or `dots github reviews`
+    #[arg(conflicts_with = "repo")]
+    pub reference: github_inspect::reviews::ThreadRef,
 }
 #[derive(Debug, Args)]
 pub(crate) struct GitHubReviewListArgs {

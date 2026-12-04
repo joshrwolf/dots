@@ -65,6 +65,14 @@ impl TryFrom<String> for ThreadRef {
     }
 }
 impl ThreadRef {
+    pub(crate) fn new(repository: Repository, pr: u64, head: String, node: String) -> Self {
+        Self {
+            repository,
+            pr,
+            head,
+            node,
+        }
+    }
     #[must_use]
     pub fn command(&self) -> String {
         format!("dots github reviews thread {self}")
@@ -271,7 +279,7 @@ pub fn list(provider: &impl Provider, options: ListOptions<'_>) -> Result<Listin
             ObservationSource::Snapshot,
         )
     } else {
-        let (repo, pr) = resolve(provider, options.pr, options.repository)?;
+        let (repo, pr) = resolve_target(provider, options.pr, options.repository)?;
         let index = collect_index(provider, &repo, pr)?;
         let time = crate::cache::now();
         let snapshot = save(
@@ -413,7 +421,15 @@ fn window(offset: usize, limit: usize) -> Result<()> {
 struct Current {
     url: String,
 }
-fn resolve(
+pub(crate) fn resolve_pr(
+    provider: &impl Provider,
+    value: Option<&str>,
+    explicit: Option<&Repository>,
+) -> Result<(Repository, u64)> {
+    resolve_target(provider, value, explicit)
+}
+
+fn resolve_target(
     provider: &impl Provider,
     value: Option<&str>,
     explicit: Option<&Repository>,
@@ -437,13 +453,22 @@ fn resolve(
         provider,
         &["pr", "view", "--json", "url"],
     )?)?;
-    resolve(provider, Some(&current.url), None)
+    resolve_target(provider, Some(&current.url), None)
 }
 #[derive(Deserialize)]
 struct Response<T> {
     data: Option<T>,
     errors: Option<Vec<serde_json::Value>>,
 }
+pub(crate) fn graphql<T: DeserializeOwned>(
+    provider: &impl Provider,
+    repo: &Repository,
+    query_str: &str,
+    variables: &[String],
+) -> Result<T> {
+    query(provider, repo, query_str, variables)
+}
+
 fn query<T: DeserializeOwned>(
     provider: &impl Provider,
     repo: &Repository,
@@ -746,6 +771,111 @@ fn full_comment_command(id: Option<u64>, repo: &Repository) -> Option<String> {
             repo.host,
             repo.endpoint(&format!("pulls/comments/{id}"))
         )
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplyResult {
+    pub reference: ThreadRef,
+    pub comment_id: String,
+    pub url: String,
+    pub created_at: String,
+    pub resolved: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolveResult {
+    pub reference: ThreadRef,
+    pub resolved: bool,
+}
+
+/// Post a reply to an exact review thread, optionally resolving it afterwards.
+pub fn reply(
+    provider: &impl Provider,
+    reference: &ThreadRef,
+    body: &str,
+    resolve_after: bool,
+) -> Result<ReplyResult> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        add_pull_request_review_thread_reply: Option<Payload>,
+    }
+    #[derive(Deserialize)]
+    struct Payload {
+        comment: Option<ReplyComment>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReplyComment {
+        id: String,
+        url: String,
+        created_at: String,
+    }
+    if body.trim().is_empty() {
+        return Err(Error::InvalidReference(
+            "reply body must not be empty".into(),
+        ));
+    }
+    let data: Data = query(
+        provider,
+        &reference.repository,
+        &format!("query={}", wire::REPLY),
+        &[format!("id={}", reference.node), format!("body={body}")],
+    )?;
+    let comment = data
+        .add_pull_request_review_thread_reply
+        .and_then(|p| p.comment)
+        .ok_or_else(|| Error::InvalidResponse("GitHub omitted created reply comment".into()))?;
+    let resolved = if resolve_after {
+        resolve(provider, reference)?.resolved
+    } else {
+        false
+    };
+    Ok(ReplyResult {
+        reference: reference.clone(),
+        comment_id: comment.id,
+        url: comment.url,
+        created_at: comment.created_at,
+        resolved,
+    })
+}
+
+/// Resolve an exact review thread.
+pub fn resolve(provider: &impl Provider, reference: &ThreadRef) -> Result<ResolveResult> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        resolve_review_thread: Option<Payload>,
+    }
+    #[derive(Deserialize)]
+    struct Payload {
+        thread: Option<ResolvedThread>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ResolvedThread {
+        id: String,
+        is_resolved: bool,
+    }
+    let data: Data = query(
+        provider,
+        &reference.repository,
+        &format!("query={}", wire::RESOLVE),
+        &[format!("id={}", reference.node)],
+    )?;
+    let thread = data
+        .resolve_review_thread
+        .and_then(|p| p.thread)
+        .ok_or_else(|| Error::InvalidResponse("GitHub omitted resolved thread".into()))?;
+    if thread.id != reference.node {
+        return Err(Error::InvalidResponse(
+            "GitHub resolved a different thread than requested".into(),
+        ));
+    }
+    Ok(ResolveResult {
+        reference: reference.clone(),
+        resolved: thread.is_resolved,
     })
 }
 

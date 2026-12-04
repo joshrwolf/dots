@@ -1,5 +1,5 @@
 use crate::command::{GitHubReviewArgs, GitHubReviewCommand};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use github_inspect::{GitHub, ObservationSource, Repository, reviews};
 use std::fmt::Write as _;
 
@@ -41,6 +41,34 @@ pub(super) fn run(
                 return Ok(crate::json::render(serde_json::to_value(value)?));
             }
             Ok(render_thread(value))
+        }
+        Some(GitHubReviewCommand::Reply(args)) => {
+            let body = match (args.body, args.body_file) {
+                (Some(text), None) => text,
+                (None, Some(path)) => std::fs::read_to_string(&path)
+                    .with_context(|| format!("read reply body {}", path.display()))?,
+                _ => anyhow::bail!("supply either --body or --body-file"),
+            };
+            let value = reviews::reply(provider, &args.reference, &body, args.resolve)?;
+            if json {
+                return Ok(crate::json::render(serde_json::to_value(value)?));
+            }
+            Ok(format!(
+                "Replied to {}{}\n{}\n",
+                value.reference,
+                if value.resolved { " and resolved" } else { "" },
+                value.url
+            ))
+        }
+        Some(GitHubReviewCommand::Resolve(args)) => {
+            let value = reviews::resolve(provider, &args.reference)?;
+            if json {
+                return Ok(crate::json::render(serde_json::to_value(value)?));
+            }
+            Ok(format!(
+                "Resolved {} (resolved={})\n",
+                value.reference, value.resolved
+            ))
         }
     }
 }

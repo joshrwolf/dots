@@ -72,8 +72,8 @@ pub(super) fn inspection(value: &Inspection) -> String {
         if let Some(status) = &check.status {
             let _ = writeln!(out, "  Status: {status}");
         }
-        if check.next_command.is_none() {
-            let _ = writeln!(out, "  {}", check.link);
+        if !check.link.is_empty() {
+            let _ = writeln!(out, "  Link: {}", check.link);
         }
         if let Some(command) = &check.next_command {
             let _ = writeln!(out, "  More: {command}");

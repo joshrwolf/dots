@@ -2,8 +2,8 @@
 mod threads;
 mod wire;
 
-pub(crate) use threads::valid_node;
 pub use threads::{
-    Comment, Context, ListOptions, Listing, Location, Preview, Subject, Summary, Text, Thread,
-    ThreadOptions, ThreadRef, list, thread,
+    Comment, Context, ListOptions, Listing, Location, Preview, ReplyResult, ResolveResult, Subject,
+    Summary, Text, Thread, ThreadOptions, ThreadRef, list, reply, resolve, thread,
 };
+pub(crate) use threads::{graphql, resolve_pr, valid_node};

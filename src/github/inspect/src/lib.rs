@@ -9,6 +9,7 @@ mod evidence;
 mod inspect;
 mod logview;
 mod output;
+pub mod pr;
 mod provider;
 mod reference;
 pub mod reviews;

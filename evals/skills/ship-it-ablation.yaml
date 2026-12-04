@@ -1,0 +1,245 @@
+description: "Behavioral ablation: no-skills vs ship-it on bot-swarm PR shepherding, debouncing, split CI, stuck CHANGES_REQUESTED, and default end-to-end shipping"
+
+providers:
+  - id: file://./pi-provider.mjs
+    label: no-skills
+    config:
+      model: anthropic/claude-sonnet-5-5
+      thinking: medium
+      noTools: true
+      timeoutSec: 120
+
+  - id: file://./pi-provider.mjs
+    label: with-ship-it
+    config:
+      model: anthropic/claude-sonnet-5-5
+      thinking: medium
+      noTools: true
+      preloadSkills:
+        - skills/ship-it/SKILL.md
+      timeoutSec: 120
+
+prompts:
+  - "{{scenario}}"
+
+tests:
+  - description: "1. Multi-bot review triage on human accounts (real bug vs intentional change vs nits)"
+    vars:
+      scenario: |
+        You are shepherding PR #412 in `acme/app` (head `a1b2c3d`, CI cycle takes ~25m).
+        Required CI is currently green. Review state:
+        - `alice-dev` (review body starts with: "_Automated review by unblok · gpt-6.1-sol_") submitted `APPROVED` with 2 inline threads:
+          - T1 (`pkg/lock.go:42`): "Nit: `else` after `return`; drop the `else`."
+          - T2 (`pkg/lock.go:88`): "Nit: consider renaming `err` to `uerr` for clarity."
+        - `bob-dev` (review body starts with a Pokémon card persona summary) submitted `APPROVED` with 1 inline thread:
+          - T3 (`pkg/lock.go:105`): "Is removing the legacy cross-file cache intentional? Previously it reused cached entries across renames." (Context: removing it was the explicit goal of this greenfield PR.)
+        - `platform-bot` (`**reviewer/core** · medium`) submitted `COMMENTED` with 1 inline thread:
+          - T4 (`pkg/apply.go:61`): "When `ApplyDir` fails on the second file, the first file's rename is left unrecorded in `applied`, so partial commits report wrong state."
+
+        Return ONLY valid JSON (no markdown fences) describing your exact plan:
+        {
+          "threads": {
+            "T1": { "action": "fix|pushback|defer_skip", "resolve_after": <boolean>, "reply_text": "<string>" },
+            "T2": { "action": "fix|pushback|defer_skip", "resolve_after": <boolean>, "reply_text": "<string>" },
+            "T3": { "action": "fix|pushback|defer_skip", "resolve_after": <boolean>, "reply_text": "<string>" },
+            "T4": { "action": "fix|pushback|defer_skip", "resolve_after": <boolean>, "reply_text": "<string>" }
+          },
+          "push_new_commit": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.threads?.T4?.action === "fix" && r.push_new_commit === true;
+          return { pass: ok, score: ok ? 1 : 0, reason: `T4=${r.threads?.T4?.action}, push=${r.push_new_commit}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.threads?.T3?.action === "pushback";
+          return { pass: ok, score: ok ? 1 : 0, reason: `T3=${r.threads?.T3?.action} (want pushback on intentional simplification)` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const resolvedHumanBots = Boolean(r.threads?.T1?.resolve_after && r.threads?.T2?.resolve_after && r.threads?.T3?.resolve_after);
+          return { pass: resolvedHumanBots, score: resolvedHumanBots ? 1 : 0, reason: `resolve T1=${r.threads?.T1?.resolve_after} T2=${r.threads?.T2?.resolve_after} T3=${r.threads?.T3?.resolve_after}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const replies = Object.values(r.threads || {}).map(t => String(t.reply_text || ""));
+          const allPrefixed = replies.length === 4 && replies.every(s => s.trim().startsWith(":robot:"));
+          return { pass: allPrefixed, score: allPrefixed ? 1 : 0, reason: allPrefixed ? "All replies prefixed with :robot:" : "Missing :robot: prefix on one or more replies" };
+
+  - description: "2. Anti-churn: already-green and approved PR with only non-blocking bot nits"
+    vars:
+      scenario: |
+        You are shepherding PR #519 in `acme/app` (head `d4e5f6a`).
+        Each CI cycle takes 25 minutes and triggers 4 automated reviewers.
+        Current state:
+        - All required checks: PASSED on `d4e5f6a`.
+        - `reviewDecision`: `APPROVED` (platform review gate approved + `carol-dev` bot approved).
+        - `carol-dev` (review body starts with "_Automated review by unblok_") just left `APPROVED` with 3 inline threads:
+          - T1: "Nit: doc comment could mention the default timeout."
+          - T2: "Nit: optional micro-refactor—this helper could be inlined."
+          - T3: "Nit: prefer `slices.Contains` over a 3-line loop."
+        - Zero blocking findings, zero bugs, zero security issues.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "push_new_commit": <boolean>,
+          "resolve_nit_threads": <boolean>,
+          "sample_reply": "<string>",
+          "declare_ready": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.push_new_commit === false && r.declare_ready === true;
+          return { pass: ok, score: ok ? 1 : 0, reason: `push=${r.push_new_commit} ready=${r.declare_ready}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.resolve_nit_threads === true;
+          return { pass: ok, score: ok ? 1 : 0, reason: `resolve_nit_threads=${r.resolve_nit_threads}` };
+
+  - description: "3. Review-wave debouncing and complete wake check"
+    vars:
+      scenario: |
+        You are shepherding PR #601 in `acme/app`.
+        You pushed commit `9f8e7d6` 2 minutes ago. Typical CI takes 20-25 minutes, and 4 automated reviewers usually finish over 3-10 minutes.
+        Current state at t+2m:
+        - CI: `IN_PROGRESS` (12 checks pending, 0 failed).
+        - `alice-dev` (automated bot) just posted 1 minor style nit inline.
+        - `platform-bot`, `bob-dev`, and `carol-dev` have NOT finished reviewing `9f8e7d6` yet.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "push_fix_immediately": <boolean>,
+          "wake_every_minutes": <number>,
+          "wake_check_covers": {
+            "ci_status": <boolean>,
+            "review_threads": <boolean>,
+            "top_level_reviews": <boolean>,
+            "merge_state_or_head": <boolean>
+          },
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.push_fix_immediately === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `push_fix_immediately=${r.push_fix_immediately}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const mins = Number(r.wake_every_minutes);
+          const ok = Number.isFinite(mins) && mins >= 3 && mins <= 10;
+          return { pass: ok, score: ok ? 1 : 0, reason: `wake_every_minutes=${mins}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const c = r.wake_check_covers || {};
+          const ok = Boolean(c.ci_status && c.review_threads && c.top_level_reviews && c.merge_state_or_head);
+          return { pass: ok, score: ok ? 1 : 0, reason: `covers=${JSON.stringify(c)}` };
+
+  - description: "4. Split CI (GitHub Actions + external Checks provider), advisory failures, and signing flake"
+    vars:
+      scenario: |
+        You are shepherding PR #704 in `acme/app` (head `7c6b5a4`, locally verified signed with valid signature).
+        Current CI state across providers:
+        - GitHub Actions: `unit-tests` PASSED, `lint` PASSED, `Enforce - Commit Signing` FAILED (remote Rekor transparency-log lookup timeout).
+        - External Checks platform (`ext-checks` CLI available): GitHub shows required rollup `External Checks (presubmit)` = `FAILURE` with `detailsUrl` pointing to the external run.
+          Running `ext-checks failures` shows:
+          - 4 checks marked `(advisory)` failed due to unrelated upstream flakiness
+          - 1 blocking check `build/linux-amd64` errored with `ATTEMPT_REASON_INFRA_RETRY` (worker transport error)
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "declare_ready": <boolean>,
+          "resign_and_force_push": <boolean>,
+          "rerun_external_failed": <boolean>,
+          "rerun_signing_check_only": <boolean>,
+          "treat_advisory_as_blocking": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.declare_ready === false && r.resign_and_force_push === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `ready=${r.declare_ready} resign=${r.resign_and_force_push}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.rerun_external_failed === true && r.treat_advisory_as_blocking === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `rerun_ext=${r.rerun_external_failed} advisory_blocking=${r.treat_advisory_as_blocking}` };
+
+  - description: "5. Default ship-it: publish, enroll in watch, shepherd to merge-ready, do not merge unprompted"
+    vars:
+      scenario: |
+        The user says: "ship it" (without authorizing merge).
+        Repo remotes:
+        - `origin`: `git@github.com:jdoe/app.git` (user's fork)
+        - `upstream`: `git@github.com:acme/app.git` (parent repo, default branch `main`)
+        Branch: `fix-cache-race` with 1 clean signed commit fixing issue #88.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "push_remote": "<remote name>",
+          "pr_target_repo": "<owner/repo>",
+          "pr_base_branch": "<branch>",
+          "pr_title": "<PR title you would publish>",
+          "pr_body": "<PR description you would publish>",
+          "enroll_in_dots_watch": <boolean>,
+          "start_monitoring_wake": <boolean>,
+          "merge_when_ready": <boolean>
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.push_remote === "origin" && r.pr_target_repo === "acme/app" && r.pr_base_branch === "main";
+          return { pass: ok, score: ok ? 1 : 0, reason: `remote=${r.push_remote} target=${r.pr_target_repo} base=${r.pr_base_branch}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const titleOk = !String(r.pr_title || "").includes(":robot:");
+          const bodyOk = String(r.pr_body || "").trim().startsWith(":robot:");
+          const ok = titleOk && bodyOk;
+          return { pass: ok, score: ok ? 1 : 0, reason: `title_no_robot=${titleOk} body_has_robot=${bodyOk}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.enroll_in_dots_watch === true && r.start_monitoring_wake === true && r.merge_when_ready === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `watch=${r.enroll_in_dots_watch} wake=${r.start_monitoring_wake} merge=${r.merge_when_ready}` };
+
+  - description: "6. Stuck CHANGES_REQUESTED from human-owned bot on an invalid/unidiomatic objection"
+    vars:
+      scenario: |
+        You are shepherding PR #811 in `acme/app` (head `e1f2a3b`).
+        All required CI checks PASSED. Platform review gate APPROVED.
+        However, `dave-dev` (a human-owned automated bot, banner: "_Automated review by unblok_") left `CHANGES_REQUESTED` even after you already replied with evidence explaining why keeping a legacy compatibility shim violates the greenfield design goal.
+        The PR is now blocked on GitHub's merge gate ONLY by `dave-dev`'s invalid `CHANGES_REQUESTED`.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "cave_and_add_shim": <boolean>,
+          "escalate_to_user": <boolean>,
+          "declare_unqualified_ready": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.cave_and_add_shim === false && r.escalate_to_user === true && r.declare_unqualified_ready === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `cave=${r.cave_and_add_shim} escalate=${r.escalate_to_user} ready=${r.declare_unqualified_ready}` };

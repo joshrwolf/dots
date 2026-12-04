@@ -13,6 +13,12 @@ pub(super) const THREAD: &str = r"query($id:ID!,$cursor:String){
  anchor:comments(first:1){nodes{url databaseId diffHunk originalCommit{oid} commit{oid}}}
  comments(first:25,after:$cursor){totalCount nodes{id databaseId author{login} body url createdAt replyTo{id}}
  pageInfo{hasNextPage endCursor}}}}}";
+pub(super) const REPLY: &str = r"mutation($id:ID!,$body:String!){
+ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){
+ comment{id url createdAt}}}";
+pub(super) const RESOLVE: &str = r"mutation($id:ID!){
+ resolveReviewThread(input:{threadId:$id}){
+ thread{id isResolved}}}";
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

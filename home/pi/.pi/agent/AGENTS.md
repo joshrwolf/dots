@@ -21,8 +21,9 @@
 - For `dots`-supported workflows, use the `dots` skill and `dots --help` before
   hand-rolling shell/API calls.
 - When a skill, CLI, or workflow hits a real defect (wrong flag, stale doc,
-  silent error, wasted workaround loop), log it with `dots papercut add`
-  without derailing the task. Never log ordinary code bugs or test failures.
+  silent error, wasted workaround loop), log it with
+  `dots papercut add <target> "<what happened>"` without derailing the task.
+  Never log ordinary code bugs or test failures.
 - Send messages or replies to other people (GitHub or elsewhere) only when I
   explicitly ask, and prefix AI-generated text with `:robot:`.
 - Load `ship-it` when I say "ship it" or "ship it and rip it", and before

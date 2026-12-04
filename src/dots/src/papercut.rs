@@ -29,8 +29,10 @@ enum Event {
         id: String,
         recorded_at: String,
         target: String,
-        tried: String,
-        expected: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tried: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected: Option<String>,
         actual: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workaround: Option<String>,
@@ -56,8 +58,10 @@ pub(crate) struct Papercut {
     pub(crate) id: String,
     pub(crate) recorded_at: String,
     pub(crate) target: String,
-    pub(crate) tried: String,
-    pub(crate) expected: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) tried: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expected: Option<String>,
     pub(crate) actual: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) workaround: Option<String>,
@@ -89,13 +93,13 @@ fn run_with_store(store: &Path, command: PapercutCommand, json: bool) -> Result<
     match command {
         PapercutCommand::Add {
             target,
+            actual,
             tried,
             expected,
-            actual,
             workaround,
             fix,
         } => add_papercut(
-            store, &target, &tried, &expected, &actual, workaround, fix, json,
+            store, &target, &actual, tried, expected, workaround, fix, json,
         ),
         PapercutCommand::List { target, all } => {
             let entries = load_entries(store)?;
@@ -154,21 +158,21 @@ fn run_with_store(store: &Path, command: PapercutCommand, json: bool) -> Result<
 fn add_papercut(
     store: &Path,
     target: &str,
-    tried: &str,
-    expected: &str,
     actual: &str,
+    tried: Option<String>,
+    expected: Option<String>,
     workaround: Option<String>,
     fix: Option<String>,
     json: bool,
 ) -> Result<String> {
     let target = require_non_empty("target", target)?;
-    let tried = require_non_empty("tried", tried)?;
-    let expected = require_non_empty("expected", expected)?;
     let actual = require_non_empty("actual", actual)?;
+    let tried = trim_opt(tried);
+    let expected = trim_opt(expected);
     let workaround = trim_opt(workaround);
     let fix = trim_opt(fix);
 
-    let id = generate_id(&target, &tried);
+    let id = generate_id(&target, &actual);
     let recorded_at = now_rfc3339();
     let host = current_host();
     let session = agent::session();
@@ -378,7 +382,9 @@ fn render_list(entries: &[Papercut], include_resolved: bool) -> String {
             let status = if item.resolved { " [resolved]" } else { "" };
             let date = item.recorded_at.get(..10).unwrap_or(&item.recorded_at);
             let _ = writeln!(out, "  {} ({date}){status}: {}", item.id, item.actual);
-            let _ = writeln!(out, "    tried: {}", item.tried);
+            if let Some(tried) = &item.tried {
+                let _ = writeln!(out, "    tried: {tried}");
+            }
             if let Some(fix) = &item.fix {
                 let _ = writeln!(out, "    fix: {fix}");
             }
@@ -407,9 +413,9 @@ mod tests {
             &store,
             PapercutCommand::Add {
                 target: "worktrees".to_owned(),
-                tried: "wt list --format json".to_owned(),
-                expected: "worktree list in <5s".to_owned(),
                 actual: "timed out after 30s".to_owned(),
+                tried: Some("wt list --format json".to_owned()),
+                expected: Some("worktree list in <5s".to_owned()),
                 workaround: Some("git worktree list --porcelain".to_owned()),
                 fix: Some("prune stale worktrees".to_owned()),
             },

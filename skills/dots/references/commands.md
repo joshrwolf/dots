@@ -579,6 +579,7 @@ Inspect GitHub CI evidence and PR review threads, and keep a PR watch list
 Usage: dots github [OPTIONS] <COMMAND>
 
 Commands:
+  pr       Inspect combined PR readiness (CI, reviews, comments, threads) or emit a wake digest
   ci       Inspect PR, ref, commit, or workflow-run CI and retrieve failure evidence
   reviews  Inspect unresolved PR review threads and read exact conversations
   watch    Keep an agent-curated list of PRs with cached status
@@ -598,6 +599,42 @@ Options:
 
   -h, --help
           Print help
+```
+
+## dots github pr
+
+```text
+Single-query PR readiness view covering state, head SHA, merge state, review decision, non-passing CI checks with provider links, latest top-level reviews per author, recent issue comments, and unresolved review threads with exact ThreadRefs.
+Pass a PR URL or number positionally or via --pr, or omit both to inspect the current branch's PR.
+Use --digest for a deterministic, timestamp-free fingerprint suitable for `wake --on change`.
+
+Usage: dots github pr [OPTIONS] [URL_OR_NUMBER]
+
+Arguments:
+  [URL_OR_NUMBER]
+          PR URL or number; defaults to the current branch's PR
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --pr <URL_OR_NUMBER>
+          Explicit PR URL or number (alternative to positional argument)
+
+      --repo <[HOST/]OWNER/REPO>
+          Explicit repository for numeric IDs or refs; URLs must agree with it
+
+      --digest
+          Deterministic, timestamp-free readiness fingerprint for `wake --on change`
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+      --no-cache
+          Bypass log caching and saved observations; fresh inspection always queries status
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## dots github ci
@@ -841,7 +878,9 @@ Usage: dots github reviews [OPTIONS]
        dots github reviews <COMMAND>
 
 Commands:
-  thread  Read an exact review thread, its replies, and original reviewed diff context
+  thread   Read an exact review thread, its replies, and original reviewed diff context
+  reply    Reply to an exact review thread, optionally resolving it
+  resolve  Resolve an exact review thread
 
 Options:
       --json
@@ -918,6 +957,71 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+## dots github reviews reply
+
+```text
+Reply to an exact review thread, optionally resolving it
+
+Usage: dots github reviews reply [OPTIONS] <REFERENCE>
+
+Arguments:
+  <REFERENCE>
+          Exact `ThreadRef` emitted by `dots github pr` or `dots github reviews`
+
+Options:
+      --body <BODY>
+          Reply text (mutually exclusive with --body-file)
+
+      --json
+          Return JSON instead of readable output
+
+      --repo <[HOST/]OWNER/REPO>
+          Explicit repository for numeric IDs or refs; URLs must agree with it
+
+      --body-file <PATH>
+          File containing UTF-8 reply Markdown
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+      --no-cache
+          Bypass log caching and saved observations; fresh inspection always queries status
+
+      --resolve
+          Resolve the thread immediately after posting the reply
+
+  -h, --help
+          Print help
+```
+
+## dots github reviews resolve
+
+```text
+Resolve an exact review thread
+
+Usage: dots github reviews resolve [OPTIONS] <REFERENCE>
+
+Arguments:
+  <REFERENCE>
+          Exact `ThreadRef` emitted by `dots github pr` or `dots github reviews`
+
+Options:
+      --json
+          Return JSON instead of readable output
+
+      --repo <[HOST/]OWNER/REPO>
+          Explicit repository for numeric IDs or refs; URLs must agree with it
+
+      --directory <PATH>
+          Working directory for commands that use checkout context
+
+      --no-cache
+          Bypass log caching and saved observations; fresh inspection always queries status
+
+  -h, --help
+          Print help
 ```
 
 ## dots github watch
@@ -3087,26 +3191,27 @@ Options:
 ```text
 Record a concrete skill, CLI, or workflow defect observed during a session
 
-Usage: dots papercut add [OPTIONS] --target <TARGET> --tried <TRIED> --expected <EXPECTED> --actual <ACTUAL>
+Usage: dots papercut add [OPTIONS] <TARGET> <ACTUAL>
+
+Arguments:
+  <TARGET>
+          Skill name, CLI, or tool that caused the friction (e.g. `ship-it`, `worktrees`, `dots`)
+
+  <ACTUAL>
+          What actually happened (error message, silent wrong result, or wasted loop)
 
 Options:
       --json
           Return JSON instead of readable output
 
-      --target <TARGET>
-          Skill name, CLI, or tool that caused the friction (e.g. `ship-it`, `worktrees`, `dots`)
+      --tried <TRIED>
+          Exact command or step attempted
 
       --directory <PATH>
           Working directory for commands that use checkout context
 
-      --tried <TRIED>
-          Exact command or step attempted
-
       --expected <EXPECTED>
           What the skill, help text, or workflow led you to expect
-
-      --actual <ACTUAL>
-          What actually happened (error message, silent wrong result, or timeout)
 
       --workaround <WORKAROUND>
           Workaround used to continue, if any
