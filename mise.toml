@@ -1,4 +1,4 @@
-min_version = "2026.10.25"
+min_version = "2026.12.0"
 monorepo_root = true
 
 [settings]
@@ -19,6 +19,7 @@ pnpm = "12.26.0"
 
 [monorepo]
 config_roots = ["home", "src/*", "src/claude/*", "private/src/*"]
+lockfile = true
 
 [tasks.check]
 description = "Complete fast gate, without installation or cloud CI"

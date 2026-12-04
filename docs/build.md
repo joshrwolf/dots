@@ -4,7 +4,7 @@ Mise selects tools and orders tasks; Cargo and pnpm own their dependency graphs.
 
 ## Setup
 
-Use mise 2026.10.25 or newer with the platform build prerequisites:
+Use mise 2026.12.0 or newer with the platform build prerequisites:
 
 ```sh
 mise trust
