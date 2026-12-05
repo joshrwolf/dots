@@ -73,9 +73,6 @@ export function registerDeliveryHooks(
   pi: ExtensionAPI,
   current: () => CompletionDelivery | undefined,
 ): void {
-  pi.on('before_agent_start', event => {
-    if (event.messageType === 'user') current()?.userStart();
-  });
   pi.on('context', event => {
     current()?.observed(event.messages);
   });
@@ -88,7 +85,6 @@ export class CompletionDelivery {
   private readonly pi: ExtensionAPI;
   private readonly context: () => ExtensionContext | undefined;
   private readonly owed = new Set<string>();
-  private suppressed = false;
   private closed = false;
   private wake: ReturnType<typeof setImmediate> | undefined;
   constructor(pi: ExtensionAPI, context: () => ExtensionContext | undefined) {
@@ -108,8 +104,7 @@ export class CompletionDelivery {
       },
       {triggerTurn: false},
     );
-    if (ctx.signal?.aborted) this.suppressed = true;
-    if (this.suppressed) return;
+    if (ctx.signal?.aborted) return;
     this.owed.add(job.id);
     if (!ctx.isIdle() || this.wake) return;
     this.wake = setImmediate(() => {
@@ -118,7 +113,6 @@ export class CompletionDelivery {
       if (
         this.closed ||
         !current ||
-        this.suppressed ||
         current.signal?.aborted ||
         !this.owed.size ||
         !current.isIdle()
@@ -156,7 +150,6 @@ export class CompletionDelivery {
   beforeSettle(outcome: string): {continue: true} | undefined {
     if (
       this.closed ||
-      this.suppressed ||
       outcome !== 'completed' ||
       !this.owed.size ||
       this.context()?.signal?.aborted
@@ -167,14 +160,10 @@ export class CompletionDelivery {
   }
   settled(aborted: boolean): void {
     if (aborted) {
-      this.suppressed = true;
       this.owed.clear();
       clearImmediate(this.wake);
       this.wake = undefined;
     }
-  }
-  userStart(): void {
-    this.suppressed = false;
   }
   close(): void {
     this.closed = true;

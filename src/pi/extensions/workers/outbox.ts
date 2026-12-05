@@ -393,13 +393,15 @@ export class WorkerDelivery {
     this.outbox = new CompletionOutbox(
       pi,
       (message, fresh) => {
+        const suppressed = this.interrupted;
+        this.interrupted = false;
         pi.sendMessage(message, {
-          triggerTurn: fresh && !this.interrupted,
+          triggerTurn: fresh && !suppressed,
           deliverAs: 'steer',
         });
         // Non-triggering idle delivery appends immediately; unlike a boundary
         // draft, it has no subsequent settlement in which to reconcile receipts.
-        if ((this.interrupted || !fresh) && this.context)
+        if ((suppressed || !fresh) && this.context)
           this.outbox.reconcile(this.context.sessionManager.getBranch());
       },
       // Pi starts a run for a triggering message whenever none streams, even
@@ -452,8 +454,10 @@ export class WorkerDelivery {
       if (this.closed) return;
       this.context = ctx;
       this.running = false;
-      if (event.aborted) this.interrupted = true;
       this.outbox.reconcile(ctx.sessionManager.getBranch());
+      // Suppress only completions already pending when the run aborted;
+      // future completions after the session is idle trigger turns normally.
+      this.interrupted = event.aborted && this.outbox.hasPending();
       this.outbox.settled();
     });
   }
@@ -461,7 +465,7 @@ export class WorkerDelivery {
   /**
    * A worker event that cannot wait for the completion hold, such as a
    * question or a failure: steered into a streaming run, otherwise delivered
-   * once the session is idle. After a cancelled run it waits for the user.
+   * once the session is idle.
    */
   send(message: TurnMessage): void {
     if (this.closed) return;

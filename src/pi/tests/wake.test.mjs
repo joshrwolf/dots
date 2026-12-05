@@ -452,7 +452,7 @@ test('a fire held through /tree carries the provenance of the branch it lands on
   h.handlers.session_shutdown({}, h.ctx);
 });
 
-test('a fire after a cancelled run is recorded without a run until the user prompts', async () => {
+test('a cancelled run suppresses only its held fire; subsequent fires still trigger turns', async () => {
   const clock = fakeClock();
   const h = harness(clock);
   await h.handlers.session_start({}, h.ctx);
@@ -463,10 +463,100 @@ test('a fire after a cancelled run is recorded without a run until the user prom
   assert.deepEqual(h.messages.at(-1)?.options, {triggerTurn: false});
   await clock.advance(60_000);
   assert.equal(h.messages.length, 2, 'the next fire is not skipped');
-  assert.deepEqual(h.messages.at(-1)?.options, {triggerTurn: false});
-  h.prompt();
-  await clock.advance(60_000);
   assert.deepEqual(h.messages.at(-1)?.options, {triggerTurn: true});
+  h.handlers.session_shutdown({}, h.ctx);
+});
+
+test('on-change check does not commit lastDigest when its turn errors and retries on the next tick', async () => {
+  const clock = fakeClock();
+  let output = 'state-A';
+  const h = harness(clock, async () => ({stdout: output, stderr: '', code: 0}));
+  await h.handlers.session_start({}, h.ctx);
+  await h.call('wake', {
+    text: 'watch',
+    every: '1m',
+    limit: 5,
+    check: 'poll',
+    on: 'change',
+  });
+  // First tick succeeds and commits state-A.
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 1);
+  // Output changes to state-B, but the triggered turn errors.
+  output = 'state-B';
+  h.setOutcome('error');
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 2);
+  // Next tick still sees state-B as changed relative to state-A, retries, and succeeds.
+  h.setOutcome('completed');
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 3);
+  // Now state-B is committed: another tick with state-B does not fire.
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 3);
+  h.handlers.session_shutdown({}, h.ctx);
+});
+
+test('a wake stops and notifies after 3 consecutive failed turns', async () => {
+  const clock = fakeClock();
+  const h = harness(clock, async () => ({
+    stdout: 'changed',
+    stderr: '',
+    code: 0,
+  }));
+  await h.handlers.session_start({}, h.ctx);
+  await h.call('wake', {text: 'watch', every: '1m', limit: 10, check: 'poll'});
+  h.setOutcome('error');
+  await clock.advance(60_000);
+  await clock.advance(60_000);
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 3);
+  assert.equal((await h.call('wake_list', {})).length, 0);
+  assert.equal(h.notices.at(-1)?.level, 'error');
+  assert.match(h.notices.at(-1)?.message ?? '', /3 consecutive failed turns/);
+  await clock.advance(120_000);
+  assert.equal(h.messages.length, 3);
+  h.handlers.session_shutdown({}, h.ctx);
+});
+
+test('a one-shot wake retries with backoff after a failed turn instead of disappearing', async () => {
+  const clock = fakeClock();
+  const h = harness(clock);
+  await h.handlers.session_start({}, h.ctx);
+  await h.call('wake', {text: 'ping', in: '1m'});
+  h.setOutcome('error');
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 1);
+  assert.equal((await h.call('wake_list', {})).length, 1);
+  h.setOutcome('completed');
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 2);
+  assert.equal((await h.call('wake_list', {})).length, 0);
+  h.handlers.session_shutdown({}, h.ctx);
+});
+
+test('aborting wake_run cancels its in-flight check without firing', async () => {
+  const clock = fakeClock();
+  let complete;
+  let passedSignal;
+  const h = harness(clock, (_command, _cwd, signal) => {
+    passedSignal = signal;
+    return new Promise(resolve => {
+      complete = resolve;
+    });
+  });
+  await h.handlers.session_start({}, h.ctx);
+  const wake = await h.call('wake', {text: 'later', in: '1m', check: 'true'});
+  const controller = new AbortController();
+  const pending = h.tools
+    .get('wake_run')
+    .execute('c', {id: wake.id}, controller.signal, undefined, h.ctx);
+  controller.abort();
+  assert.equal(passedSignal.aborted, true);
+  complete({stdout: '', stderr: 'check cancelled', code: -1});
+  const result = await pending;
+  assert.match(result.content[0].text, /did not fire/);
+  assert.equal(h.messages.length, 0);
   h.handlers.session_shutdown({}, h.ctx);
 });
 

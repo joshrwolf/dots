@@ -611,6 +611,36 @@ test('shutdown flushes cursors and waits for the task store follower to stop', a
   assert.equal(finished, true);
 });
 
+test('a task wake retries with backoff after a failed turn and stops after 3 consecutive failures', async () => {
+  const {clock, tasks, h} = await started();
+  await taskWake(h, {until: ['review'], limit: 1});
+  h.setOutcome('error');
+  tasks.emit(event('t-b1', 'review'));
+  await settle();
+  assert.equal(h.messages.length, 1);
+  assert.equal(
+    (await h.call('wake_list', {})).length,
+    1,
+    'still active for retry',
+  );
+  h.setOutcome('completed');
+  await clock.advance(60_000);
+  assert.equal(h.messages.length, 2);
+  assert.equal((await h.call('wake_list', {})).length, 0);
+
+  // 3 consecutive failed turns stop the wake and notify.
+  await taskWake(h, {until: ['done'], limit: 1});
+  h.setOutcome('error');
+  tasks.emit(event('t-b1', 'done'));
+  await settle();
+  await clock.advance(60_000);
+  await clock.advance(120_000);
+  assert.equal((await h.call('wake_list', {})).length, 0);
+  assert.equal(h.notices.at(-1)?.level, 'error');
+  assert.match(h.notices.at(-1)?.message ?? '', /3 consecutive failed turns/);
+  h.handlers.session_shutdown({}, h.ctx);
+});
+
 test('tool parameters constrain task values in the schema', async () => {
   const {h} = await started();
   const params = h.tools.get('wake').parameters.properties;

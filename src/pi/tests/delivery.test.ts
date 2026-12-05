@@ -110,29 +110,45 @@ test('a busy session without an ending event is rechecked by the fallback poll',
   h.delivery.close();
 });
 
-test('after a cancelled run messages are recorded without a run until the user prompts', async () => {
+test('a cancelled run suppresses only held messages; later messages still trigger turns', async () => {
   const h = host();
+  const outcomes: string[] = [];
   h.state.idle = false;
-  h.delivery.send(() => h.message('held'));
+  h.delivery.send(
+    () => h.message('held'),
+    undefined,
+    outcome => outcomes.push(`held:${outcome}`),
+  );
   h.emit('agent_settled', {aborted: true});
   h.state.idle = true;
   await sleep(10);
   assert.deepEqual(h.sent, [{content: 'held', triggerTurn: false}]);
-  h.delivery.send(() => h.message('later'));
-  await Promise.resolve();
-  assert.deepEqual(h.sent.at(-1), {content: 'later', triggerTurn: false});
-  h.emit('before_agent_start', {messageType: 'custom'});
-  h.delivery.send(() => h.message('still'));
-  await Promise.resolve();
-  assert.deepEqual(
-    h.sent.at(-1),
-    {content: 'still', triggerTurn: false},
-    'a custom run is not a user prompt',
+  assert.deepEqual(outcomes, ['held:aborted']);
+  h.delivery.send(
+    () => h.message('later'),
+    undefined,
+    outcome => outcomes.push(`later:${outcome}`),
   );
-  h.emit('before_agent_start', {messageType: 'user'});
-  h.delivery.send(() => h.message('next'));
   await Promise.resolve();
-  assert.deepEqual(h.sent.at(-1), {content: 'next', triggerTurn: true});
+  assert.deepEqual(h.sent.at(-1), {content: 'later', triggerTurn: true});
+  h.emit('agent_before_settle', {outcome: 'completed'});
+  h.emit('agent_settled', {aborted: false});
+  assert.deepEqual(outcomes, ['held:aborted', 'later:completed']);
+});
+
+test('settled callback reports error outcomes from agent_before_settle', async () => {
+  const h = host();
+  const outcomes: string[] = [];
+  h.delivery.send(
+    () => h.message('check'),
+    undefined,
+    outcome => outcomes.push(outcome),
+  );
+  await Promise.resolve();
+  assert.deepEqual(h.sent, [{content: 'check', triggerTurn: true}]);
+  h.emit('agent_before_settle', {outcome: 'error'});
+  h.emit('agent_settled', {aborted: false});
+  assert.deepEqual(outcomes, ['error']);
 });
 
 test('discarded and closed messages are never sent', async () => {

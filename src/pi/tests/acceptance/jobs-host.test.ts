@@ -406,7 +406,7 @@ test(
 );
 
 test(
-  `${label}: abort retains busy record, suppresses idle completions until sendUserMessage`,
+  `${label}: abort retains busy record without restarting; later idle completions still wake`,
   {timeout: 15_000},
   async () => {
     const streaming = gate();
@@ -429,13 +429,8 @@ test(
       assert.equal(records(h).length, 1);
       assert.equal(settled.at(-1), true);
       h.complete(job('j-00000000-0000-0000-0000-000000000002'));
-      await delay(50);
-      assert.equal(h.requests.length, 1);
-      assert.equal(records(h).length, 2);
-      h.user();
       await until(() => h.requests.length === 2 && !h.session.isStreaming);
-      h.complete(job('j-00000000-0000-0000-0000-000000000003'));
-      await until(() => h.requests.length === 3 && !h.session.isStreaming);
+      assert.equal(records(h).length, 2);
     } finally {
       streaming.release();
       await h.close();

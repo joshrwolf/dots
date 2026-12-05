@@ -277,18 +277,18 @@ test(
 );
 
 test(
-  'pinned host abort does not revive a run when a child finishes later',
+  'pinned host abort suppresses completions already pending during abort, while later completions trigger turns',
   {timeout: 20_000},
   async () => {
     const h = await setup();
     try {
       const blocked = h.session.prompt('blocked request');
       await until(() => h.requests.length === 1);
+      h.delivery.outbox.offer(item('w-during-abort'));
       const abort = h.session.abort();
       h.wait.release();
       await abort;
       await blocked;
-      h.delivery.outbox.offer(item('w-after-abort'));
       await sleep(250);
       assert.equal(
         h.delivery.outbox.hasPending(),
@@ -299,6 +299,14 @@ test(
       assert.equal(h.requests.length, 1, 'the aborted parent remains idle');
       assert.match(
         JSON.stringify(messages(h.session)[0]),
+        /Final w-during-abort/,
+      );
+      h.delivery.outbox.offer(item('w-after-abort'));
+      await until(() => h.requests.length === 2);
+      assert.equal(h.delivery.outbox.hasPending(), false);
+      assert.equal(messages(h.session).length, 2);
+      assert.match(
+        JSON.stringify(messages(h.session)[1]),
         /Final w-after-abort/,
       );
     } finally {

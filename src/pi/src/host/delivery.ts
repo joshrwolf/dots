@@ -1,9 +1,11 @@
 import type {
+  AgentActivityOutcome,
   ExtensionAPI,
   ExtensionContext,
 } from '@earendil-works/pi-coding-agent';
 
 export type TurnMessage = Parameters<ExtensionAPI['sendMessage']>[0];
+export type {AgentActivityOutcome};
 
 /**
  * How often held messages recheck idleness when no event will report it, such
@@ -14,6 +16,9 @@ export const FALLBACK_POLL_MS = 1_000;
 interface Held {
   compose: () => TurnMessage | undefined;
   delivered: (() => void) | undefined;
+  settled: ((outcome: AgentActivityOutcome) => void) | undefined;
+  /** Marked when a run aborts while this message is held: append without starting a run. */
+  noTurn?: boolean;
 }
 
 /**
@@ -25,8 +30,8 @@ interface Held {
  * a run streams. A natively queued custom message is invisible to
  * `hasPendingMessages()` and survives an SDK or RPC abort. So messages are held
  * here until the session is idle and sent then: several held messages become
- * one run. After a run the user cancelled, messages are appended without
- * starting another until the user prompts again.
+ * one run. When the user cancels a run, messages already held during that run
+ * are appended without starting another; later messages trigger turns normally.
  *
  * Idleness is rechecked when a run settles and when compaction or tree
  * navigation ends, on the next macrotask: Pi reports compaction and tree
@@ -41,7 +46,8 @@ export class TurnMessages {
   private readonly pollMs: number;
   private context: ExtensionContext | undefined;
   private held: Held[] = [];
-  private cancelled = false;
+  private activeTurn: ((outcome: AgentActivityOutcome) => void)[] = [];
+  private lastOutcome: AgentActivityOutcome | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -50,11 +56,21 @@ export class TurnMessages {
   ) {
     this.pi = pi;
     this.pollMs = pollMs;
-    pi.on('before_agent_start', event => {
-      if (event.messageType === 'user') this.cancelled = false;
+    pi.on('before_agent_start', () => {
+      this.lastOutcome = undefined;
+    });
+    pi.on('agent_before_settle', event => {
+      this.lastOutcome = event.outcome;
     });
     pi.on('agent_settled', event => {
-      if (event.aborted) this.cancelled = true;
+      const outcome: AgentActivityOutcome =
+        this.lastOutcome ?? (event.aborted ? 'aborted' : 'completed');
+      this.lastOutcome = undefined;
+      if (event.aborted) {
+        for (const item of this.held) item.noTurn = true;
+      }
+      const callbacks = this.activeTurn.splice(0);
+      for (const callback of callbacks) callback(outcome);
       this.later(0);
     });
     pi.on('session_compact', () => this.later(0));
@@ -65,7 +81,6 @@ export class TurnMessages {
   bind(ctx: ExtensionContext): void {
     this.close();
     this.context = ctx;
-    this.cancelled = false;
   }
 
   /**
@@ -76,10 +91,16 @@ export class TurnMessages {
    * together share one run.
    * `delivered` runs once Pi has it, whether or not it starts a run; Pi
    * reports a message appended without a run to no extension event.
+   * `settled` runs once the triggered run settles (or immediately with
+   * `'aborted'` when drained without starting a run).
    */
-  send(compose: () => TurnMessage | undefined, delivered?: () => void): void {
+  send(
+    compose: () => TurnMessage | undefined,
+    delivered?: () => void,
+    settled?: (outcome: AgentActivityOutcome) => void,
+  ): void {
     if (!this.context) return;
-    this.held.push({compose, delivered});
+    this.held.push({compose, delivered, settled});
     queueMicrotask(() => this.flush());
   }
 
@@ -92,6 +113,8 @@ export class TurnMessages {
   discard(): void {
     this.clear();
     this.held = [];
+    this.activeTurn = [];
+    this.lastOutcome = undefined;
   }
 
   close(): void {
@@ -124,17 +147,25 @@ export class TurnMessages {
     this.clear();
     const held = this.held;
     this.held = [];
-    const batch = held.flatMap(({compose, delivered}) => {
+    const batch = held.flatMap(({compose, delivered, settled, noTurn}) => {
       const message = compose();
-      return message ? [{message, delivered}] : [];
+      return message ? [{message, delivered, settled, noTurn}] : [];
     });
+    if (!batch.length) return;
+    const shouldTrigger = batch.some(item => !item.noTurn);
+    if (shouldTrigger) {
+      for (const item of batch) {
+        if (item.settled) this.activeTurn.push(item.settled);
+      }
+    }
     // While idle, a non-triggering message is appended at once; the last one
     // starts the run that reads them all.
-    batch.forEach(({message, delivered}, index) => {
+    batch.forEach(({message, delivered, settled}, index) => {
       this.pi.sendMessage(message, {
-        triggerTurn: !this.cancelled && index === batch.length - 1,
+        triggerTurn: shouldTrigger && index === batch.length - 1,
       });
       delivered?.();
+      if (!shouldTrigger) settled?.('aborted');
     });
   }
 }

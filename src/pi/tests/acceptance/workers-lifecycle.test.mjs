@@ -719,8 +719,7 @@ test('worker lifecycle against a scripted pi', {timeout: 60_000}, async t => {
     h.handlers.agent_settled({aborted: false}, h.ctx);
     assert.equal(h.messages.length, beforeBatch);
 
-    // Aborting the parent suppresses autonomous model turns but records the
-    // next child's completion for the next explicit user prompt.
+    // Aborting the parent does not permanently mute future workers once idle.
     h.handlers.before_agent_start(
       {messageType: 'user', systemPromptOptions: {skills: []}},
       h.ctx,
@@ -737,7 +736,7 @@ test('worker lifecycle against a scripted pi', {timeout: 60_000}, async t => {
       h.messages.findLast(
         message => message.message.details.id === afterAbort.id,
       ).options.triggerTurn,
-      false,
+      true,
     );
     h.handlers.before_agent_start(
       {messageType: 'user', systemPromptOptions: {skills: []}},

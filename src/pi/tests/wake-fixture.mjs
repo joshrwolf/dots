@@ -57,6 +57,7 @@ export function harness(
   let projected = [];
   let branch;
   let next = 0;
+  let outcome = 'completed';
   const pi = {
     on: (name, fn) => {
       (listeners[name] ??= []).push(fn);
@@ -73,6 +74,21 @@ export function harness(
     sendMessage: (message, options) => {
       messages.push({message, options});
       projected.push({role: 'custom', ...message});
+      if (options?.triggerTurn) {
+        const current = outcome;
+        handlers.before_agent_start?.(
+          {type: 'before_agent_start', messageType: 'custom'},
+          ctx,
+        );
+        handlers.agent_before_settle?.(
+          {type: 'agent_before_settle', outcome: current},
+          ctx,
+        );
+        handlers.agent_settled?.(
+          {type: 'agent_settled', aborted: current === 'aborted'},
+          ctx,
+        );
+      }
     },
     appendEntry: (customType, data) => {
       const entry = {type: 'custom', id: `e${++next}`, customType, data};
@@ -127,10 +143,22 @@ export function harness(
     idle = false;
   };
   /** The run settles; held messages are delivered on the next macrotask. */
-  const turn = async ({aborted = false} = {}) => {
+  const turn = async ({aborted = false, outcome: settledOutcome} = {}) => {
     idle = true;
-    handlers.agent_settled?.({type: 'agent_settled', aborted}, ctx);
+    const current = settledOutcome ?? (aborted ? 'aborted' : 'completed');
+    handlers.agent_before_settle?.(
+      {type: 'agent_before_settle', outcome: current},
+      ctx,
+    );
+    handlers.agent_settled?.(
+      {type: 'agent_settled', aborted: current === 'aborted'},
+      ctx,
+    );
     await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  /** Set the outcome for subsequent triggered turns in this fixture. */
+  const setOutcome = nextOutcome => {
+    outcome = nextOutcome;
   };
   /** The user prompts, which ends a cancellation. */
   const prompt = () =>
@@ -147,6 +175,7 @@ export function harness(
     text,
     busy,
     turn,
+    setOutcome,
     prompt,
     navigate,
     compact,

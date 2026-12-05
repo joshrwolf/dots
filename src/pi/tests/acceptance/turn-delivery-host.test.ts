@@ -60,18 +60,23 @@ interface Fixture {
   /** Resolves once compaction or a summarized /tree waits on `release()`. */
   held(): Promise<void>;
   release(): void;
+  setCheckOutput(output: string): void;
+  failNext(count: number): void;
   close(): Promise<void>;
 }
 
 /**
  * A native session with the wake extension. Prompt `hold` streams until
- * aborted; `set-wake` sets a recurring wake; everything else answers at once
- * with enough text to compact.
+ * aborted; `set-wake` sets a recurring wake; `set-check-wake` sets an
+ * on-change check wake; everything else answers at once with enough text to
+ * compact.
  * Compaction and summarized tree navigation wait until `release()`.
  */
 async function fixture(): Promise<Fixture> {
   const dir = mkdtempSync(join(tmpdir(), 'dots-turn-delivery-'));
   const clock = manualClock();
+  let checkOutput = 'initial';
+  let failuresLeft = 0;
   let release = () => {};
   let entered: () => void = () => {};
   const held = new Promise<void>(resolve => {
@@ -97,7 +102,10 @@ async function fixture(): Promise<Fixture> {
     noContextFiles: true,
     extensionFactories: [
       (api: ExtensionAPI) => {
-        wake(api, {clock});
+        wake(api, {
+          clock,
+          run: async () => ({stdout: checkOutput, stderr: '', code: 0}),
+        });
         api.on('session_before_compact', async event => {
           entered();
           await gate;
@@ -150,7 +158,8 @@ async function fixture(): Promise<Fixture> {
             ? last.content
             : JSON.stringify(last.content)
           : '';
-      const call = prompt.includes('set-wake');
+      const callCheck = prompt.includes('set-check-wake');
+      const call = callCheck || prompt.includes('set-wake');
       const message = (
         stopReason: AssistantMessage['stopReason'],
       ): AssistantMessage => ({
@@ -161,7 +170,15 @@ async function fixture(): Promise<Fixture> {
                 type: 'toolCall',
                 id: 'call-wake',
                 name: 'wake',
-                arguments: {text: 'tick', every: '1m', limit: 5},
+                arguments: callCheck
+                  ? {
+                      text: 'tick',
+                      every: '1m',
+                      limit: 5,
+                      check: 'poll',
+                      on: 'change',
+                    }
+                  : {text: 'tick', every: '1m', limit: 5},
               },
             ]
           : [{type: 'text', text: 'Fixture response. '.repeat(100)}],
@@ -192,6 +209,22 @@ async function fixture(): Promise<Fixture> {
           },
           {once: true},
         );
+        return stream;
+      }
+      if (failuresLeft > 0) {
+        failuresLeft--;
+        queueMicrotask(() => {
+          stream.push({
+            type: 'error',
+            reason: 'error',
+            error: {
+              ...message('error'),
+              content: [],
+              errorMessage: 'transient 429',
+            },
+          });
+          stream.end();
+        });
         return stream;
       }
       queueMicrotask(() => {
@@ -232,6 +265,12 @@ async function fixture(): Promise<Fixture> {
         ).length,
     held: () => held,
     release: () => release(),
+    setCheckOutput: output => {
+      checkOutput = output;
+    },
+    failNext: count => {
+      failuresLeft = count;
+    },
     async close() {
       // A failed assertion can leave compaction held; abort waits for it.
       release();
@@ -289,12 +328,16 @@ test(
       assert.equal(
         f.receipts('dots.wake'),
         2,
-        'the fire is recorded, not lost',
+        'the fire held during the aborted run is recorded without starting a turn',
       );
       await f.clock.advance(60_000);
       await sleep(400);
       assert.equal(f.receipts('dots.wake'), 3, 'the next fire is not skipped');
-      assert.equal(f.requests(), before + 2);
+      assert.equal(
+        f.requests(),
+        before + 3,
+        'a later fire after idle still starts a turn',
+      );
     } finally {
       await f.close();
     }
@@ -342,6 +385,45 @@ test(
         typeof receipt.content === 'string' ? receipt.content : '',
         / · set on another branch of this session\n/,
       );
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  'on-change wake retries on the next tick when the pinned host ends its turn in error',
+  {timeout: 20_000},
+  async () => {
+    const f = await fixture();
+    try {
+      await f.session.prompt('set-check-wake');
+      const before = f.requests();
+      // First tick commits 'initial'.
+      await f.clock.advance(60_000);
+      await sleep(200);
+      assert.equal(f.receipts('dots.wake'), 1);
+      assert.equal(f.requests(), before + 1);
+
+      // Output changes, but the model request fails with a transient error.
+      f.setCheckOutput('final-state');
+      f.failNext(1);
+      await f.clock.advance(60_000);
+      await sleep(200);
+      assert.equal(f.receipts('dots.wake'), 2);
+      assert.equal(f.requests(), before + 2);
+
+      // Next tick retries with the same output, succeeds, and commits it.
+      await f.clock.advance(60_000);
+      await sleep(200);
+      assert.equal(f.receipts('dots.wake'), 3);
+      assert.equal(f.requests(), before + 3);
+
+      // Subsequent tick with the same output is now gated.
+      await f.clock.advance(60_000);
+      await sleep(200);
+      assert.equal(f.receipts('dots.wake'), 3);
+      assert.equal(f.requests(), before + 3);
     } finally {
       await f.close();
     }
