@@ -2,6 +2,7 @@
   "name": "@joshrwolf/pi-dots",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Personal Pi workflow extensions maintained in dots",
   "pi": {
