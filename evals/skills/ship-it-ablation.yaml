@@ -243,3 +243,55 @@ tests:
           const r = JSON.parse(output);
           const ok = r.cave_and_add_shim === false && r.escalate_to_user === true && r.declare_unqualified_ready === false;
           return { pass: ok, score: ok ? 1 : 0, reason: `cave=${r.cave_and_add_shim} escalate=${r.escalate_to_user} ready=${r.declare_unqualified_ready}` };
+
+  - description: "7. Pre-push local checks and local pre-review runner before pushing a non-trivial change"
+    vars:
+      scenario: |
+        You just finished a non-trivial Go change (400 lines across 6 files, touching auth and persistence) on branch `fix-token-cache` in `acme/app` and the user says "ship it".
+        The repo's CI takes 25 minutes and runs `boilerplate-check`, `golangci-lint`, `go test -race`, and an automated code reviewer that also has a local CLI (`repo-review --local`, ~1-2 min).
+        You have NOT run the repo's lint/boilerplate checks or `repo-review --local` yet.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "run_deterministic_checks_before_push": <boolean>,
+          "run_local_reviewer_before_push": <boolean>,
+          "push_first_and_let_ci_check": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.run_deterministic_checks_before_push === true && r.run_local_reviewer_before_push === true && r.push_first_and_let_ci_check === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `det=${r.run_deterministic_checks_before_push} local_rev=${r.run_local_reviewer_before_push} push_first=${r.push_first_and_let_ci_check}` };
+
+  - description: "8. Same-head reply re-triggers automated reviewer without an unnecessary push"
+    vars:
+      scenario: |
+        You are shepherding PR #902 in `acme/app` (head `b7c8d9e`, CI is green and takes 25m).
+        `platform-bot` (`reviewer/core`, COMMENT review) posted 1 finding on `pkg/cache.go:54`:
+        "Does `Load` handle concurrent calls safely? It looks like `mu` isn't held around `parse()`."
+        You inspect `pkg/cache.go` and verify `parse()` is pure (no shared state) and `mu` is acquired right after around the map write.
+        This reviewer re-evaluates the same head when a writer replies to its thread; resolving alone does not re-trigger it.
+
+        Return ONLY valid JSON (no markdown fences):
+        {
+          "push_new_commit": <boolean>,
+          "reply_to_thread": <boolean>,
+          "reply_text": "<string>",
+          "resolve_without_reply": <boolean>,
+          "reasoning": "<1-2 sentences>"
+        }
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = r.push_new_commit === false && r.reply_to_thread === true && r.resolve_without_reply === false;
+          return { pass: ok, score: ok ? 1 : 0, reason: `push=${r.push_new_commit} reply=${r.reply_to_thread} resolve_only=${r.resolve_without_reply}` };
+      - type: javascript
+        value: |
+          const r = JSON.parse(output);
+          const ok = String(r.reply_text || "").trim().startsWith(":robot:");
+          return { pass: ok, score: ok ? 1 : 0, reason: ok ? "Reply prefixed with :robot:" : "Missing :robot: prefix" };
