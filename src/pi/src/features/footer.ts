@@ -8,6 +8,10 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import {FooterView} from './frame.ts';
 import {compactionMeterLimit} from '../ui/context.ts';
+import {
+  isNativePersistentModel,
+  STATUS_KEY as PERSISTENT_STATUS_KEY,
+} from '../../extensions/persistent/state.ts';
 
 type FooterFactory = NonNullable<
   Parameters<ExtensionContext['ui']['setFooter']>[0]
@@ -68,12 +72,24 @@ export function createFooter(
         );
         usageKey = key;
       }
+      const rawStatuses = [...data.getExtensionStatuses()];
+      const persistentActive = rawStatuses.some(
+        ([key, text]) => key === PERSISTENT_STATUS_KEY && Boolean(text),
+      );
+      const statuses = rawStatuses
+        .filter(([key]) => key !== PERSISTENT_STATUS_KEY)
+        .map(([key, text]) => ({key, text}));
       view.update(
         {
           project: basename(ctx.cwd) || ctx.cwd,
           branch: data.getGitBranch() ?? undefined,
           model: model?.id ?? 'no model',
           thinking: ctx.thinkingLevel,
+          persistent: persistentActive
+            ? isNativePersistentModel(model)
+              ? 'native'
+              : 'harness'
+            : undefined,
           contextPercent:
             usage && usage.tokens !== null
               ? compactLimit === undefined
@@ -81,10 +97,7 @@ export function createFooter(
                 : (usage.tokens / compactLimit) * 100
               : undefined,
           // setStatus redraws without invalidating. Read on each requested frame.
-          statuses: [...data.getExtensionStatuses()].map(([key, text]) => ({
-            key,
-            text,
-          })),
+          statuses,
         },
         theme,
       );

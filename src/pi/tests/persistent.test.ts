@@ -25,6 +25,7 @@ function createHarness(env: NodeJS.ProcessEnv = {}) {
   const commands = new Map<string, {handler: (args: string, ctx: any) => Promise<void>}>();
   const appended: Array<{customType: string; data: unknown}> = [];
   const statuses: Array<{key: string; value: string | undefined}> = [];
+  const workingMessages: Array<string | undefined> = [];
   const notices: Array<{text: string; level: string}> = [];
 
   const pi = {
@@ -62,6 +63,9 @@ function createHarness(env: NodeJS.ProcessEnv = {}) {
       setStatus(key: string, value: string | undefined) {
         statuses.push({key, value});
       },
+      setWorkingMessage(message?: string) {
+        workingMessages.push(message);
+      },
       notify(text: string, level: string) {
         notices.push({text, level});
       },
@@ -80,6 +84,7 @@ function createHarness(env: NodeJS.ProcessEnv = {}) {
     commands,
     appended,
     statuses,
+    workingMessages,
     notices,
     ctx,
     emit,
@@ -237,6 +242,7 @@ test('command, branch reconstruction, and deterministic system prompt section wo
     {customType: ENTRY, data: {version: 1, enabled: true, maxContinuations: 2}},
   ]);
   assert.deepEqual(h.statuses.at(-1), {key: STATUS_KEY, value: '∞ persistent'});
+  assert.equal(h.workingMessages.at(-1), 'Working (persistent)...');
 
   const sections: Record<string, string> = {};
   h.emit('before_agent_start', {systemPromptOptions: {sections}});
@@ -246,6 +252,7 @@ test('command, branch reconstruction, and deterministic system prompt section wo
   h.setBranch([]);
   h.emit('session_tree', {});
   assert.deepEqual(h.statuses.at(-1), {key: STATUS_KEY, value: undefined});
+  assert.equal(h.workingMessages.at(-1), undefined);
   h.emit('before_agent_start', {systemPromptOptions: {sections}});
   assert.equal(sections[SECTION_ID], undefined);
 });

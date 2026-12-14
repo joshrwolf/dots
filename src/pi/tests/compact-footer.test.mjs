@@ -229,3 +229,32 @@ test('registration only installs frame surfaces in TUI mode, not RPC/print/JSON'
   start({}, {...ctx, mode: 'tui'});
   assert.equal(installed, 1);
 });
+
+test('persistent status renders inline on the main footer row without adding a second row', () => {
+  const {footer, ctx, statuses} = fixture();
+  statuses.set('persistent', '∞ persistent');
+
+  // Non-Astra model: keeps thinking level and adds inline ∞ on the same single line.
+  const harnessLines = footer.render(120);
+  assert.equal(harnessLines.length, 1);
+  assert.match(plain(harnessLines), /model-a  ✦ medium +∞  ━━━─────── 25%/);
+
+  // Native Astra: replaces thinking effort with inline ∞ persistent on the same single line.
+  ctx.model = {
+    id: 'gpt-6.3-astra',
+    provider: 'openai-codex',
+    api: 'openai-codex-responses',
+    contextWindow: 272000,
+  };
+  const nativeLines = footer.render(120);
+  assert.equal(nativeLines.length, 1);
+  assert.match(plain(nativeLines), /gpt-6\.3-astra  ∞ persistent  ━━━─────── 25%/);
+  assert.doesNotMatch(plain(nativeLines), /✦ medium/);
+
+  // Other extension statuses still render normally on the status row.
+  statuses.set('other', 'ready');
+  const withOther = footer.render(120);
+  assert.equal(withOther.length, 2);
+  assert.match(plain([withOther[1]]), /ready/);
+  assert.doesNotMatch(plain([withOther[1]]), /∞ persistent/);
+});

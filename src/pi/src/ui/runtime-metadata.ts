@@ -4,6 +4,7 @@ import {contextMeter} from './context.ts';
 export interface RuntimeMetadata {
   readonly model: string;
   readonly thinking?: string | undefined;
+  readonly persistent?: 'native' | 'harness' | undefined;
   readonly contextPercent?: number | undefined;
 }
 
@@ -12,6 +13,36 @@ export interface RuntimeMetadata {
  * priorities release these columns when the terminal cannot fit them. */
 export function runtimeMetadata(model: RuntimeMetadata): Segment[] {
   const meter = contextMeter(model.contextPercent);
+  const effortSegments: Segment[] =
+    model.persistent === 'native'
+      ? [
+          {
+            text: '∞ persistent',
+            tone: 'accent',
+            priority: 15,
+            shrink: 'omit',
+          },
+        ]
+      : [
+          {
+            text: `✦ ${model.thinking ?? '?'}`,
+            padTo: 9,
+            tone: 'muted',
+            priority: 10,
+            shrink: 'omit',
+          },
+          ...(model.persistent === 'harness'
+            ? [
+                {
+                  text: '∞',
+                  tone: 'accent' as const,
+                  priority: 15,
+                  shrink: 'omit' as const,
+                  separatorBefore: ' ',
+                },
+              ]
+            : []),
+        ];
   return [
     {
       text: model.model,
@@ -21,13 +52,7 @@ export function runtimeMetadata(model: RuntimeMetadata): Segment[] {
       clip: 'middle',
       minWidth: 8,
     },
-    {
-      text: `✦ ${model.thinking ?? '?'}`,
-      padTo: 9,
-      tone: 'muted',
-      priority: 10,
-      shrink: 'omit',
-    },
+    ...effortSegments,
     {text: meter.bar, tone: meter.tone, priority: 30, shrink: 'omit'},
     {
       text: meter.value,

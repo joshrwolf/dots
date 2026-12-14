@@ -53,6 +53,9 @@ export default function (
   const syncStatus = (ctx: Pick<ExtensionContext, 'ui' | 'hasUI'>) => {
     if (!ctx.hasUI) return;
     ctx.ui.setStatus(STATUS_KEY, statusBadge(config));
+    ctx.ui.setWorkingMessage(
+      config.enabled ? 'Working (persistent)...' : undefined,
+    );
   };
 
   const syncFromBranch = (
@@ -74,7 +77,10 @@ export default function (
   pi.on('session_shutdown', (_event, ctx) => {
     config = DEFAULT_CONFIG;
     resetRunCounters();
-    if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, undefined);
+    if (ctx.hasUI) {
+      ctx.ui.setStatus(STATUS_KEY, undefined);
+      ctx.ui.setWorkingMessage(undefined);
+    }
   });
 
   pi.on('before_agent_start', (event, ctx) => {

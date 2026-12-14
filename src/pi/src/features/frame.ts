@@ -13,6 +13,7 @@ export interface FooterModel {
   readonly branch?: string | undefined;
   readonly model: string;
   readonly thinking?: string | undefined;
+  readonly persistent?: 'native' | 'harness' | undefined;
   readonly contextPercent?: number | undefined;
   readonly statuses: readonly StatusItem[];
 }
