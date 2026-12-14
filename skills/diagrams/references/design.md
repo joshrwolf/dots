@@ -93,3 +93,15 @@ When showing quantities in an explainer:
 
 ### Colophon Footer
 Hairline top border (`margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--rule)`), `Geist Mono`, `0.72rem`, `color: var(--soft)`.
+
+## Word Budgets
+
+| Slot | Budget |
+|---|---|
+| Page thesis / lead | 1–2 sentences |
+| Section prose | ≤1 short paragraph (1–3 declarative sentences, <20 words each) |
+| SVG node name | 1–3 words (no sentences) |
+| SVG sublabel | 1 path/port/type or ≤4 words |
+| SVG arrow label | 1–2 word verb (or exact CLI command on a boundary transition) |
+| Italic callout | ≤8 words (1–2 short lines max) |
+| Summary card item | 1 tight line; bold lead + concrete fact |

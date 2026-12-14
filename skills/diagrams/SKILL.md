@@ -25,9 +25,16 @@ Never draw a diagram as ASCII or box-drawing text art.
 - **Single diagram** (user asks for a diagram of X): eyebrow, `Instrument Serif` H1, optional one-sentence subtitle, one inline `<svg>` sitting directly on `#f5f5f5` paper, and a brief caption or asymmetric summary strip if helpful.
 - **Architectural overview / deep dive / learning sheet** (user asks for a visual overview, deep dive, or explainer):
   1. **First viewport = the answer:** headline, 1–2 sentence thesis, overview SVG, and an optional asymmetric summary strip (`1.15fr 1fr 0.9fr`).
-  2. **Focused sections (`01 · TOPIC`):** heading states the takeaway (*"Checks Never Activate Live State"*), not the label (*"Build System"*). Lead with a figure or short 1–3 sentence paragraph (`max-width: 68ch`). Prose carries *why*, invariants, caveats, and trade-offs—never narrate what the boxes already say.
-  3. **Numbers carry their comparison in the same sentence** (denominator, baseline, or target).
-  4. **Living documents:** when the user asks follow-up questions about an existing sheet, answer in chat and amend the sheet by clarifying or zooming in on the relevant section/diagram—never append a Q&A log.
+  2. **Focused sections (`01 · TOPIC`):** heading states the takeaway (*"Checks Never Activate Live State"*), not the label (*"Build System"*). Lead with the figure; follow with at most one tight 1–3 sentence paragraph (`max-width: 68ch`).
+  3. **Living documents:** when the user asks follow-up questions about an existing sheet, answer in chat and amend the sheet by clarifying or zooming in on the relevant section/diagram—never append a Q&A log.
+
+## Economy of Words
+
+The diagram carries the structure; words exist only for what the picture cannot say (*why*, invariants, trade-offs, caveats).
+
+- **Cut before explaining:** if a sentence describes boxes or arrows the reader can already see, delete it or turn it into a 2-word label or italic callout inside the SVG.
+- **Tight SVG text:** 1–3 word node names, concise mono sublabels (path, port, or ≤4 words), 1–2 word arrow verbs (verbatim CLI commands allowed on boundary transitions), italic callouts ≤8 words. Never put sentences inside boxes.
+- **Declarative prose, zero filler:** active voice, present tense, mostly <20 words per sentence. Ban throat-clearing (*"In this section we examine..."*, *"It is worth noting that..."*) and hedging. Every number carries its comparison in the same sentence (denominator, baseline, or target). Use a compact table instead of prose when comparing 3+ items.
 
 ## Authoring Rules
 
