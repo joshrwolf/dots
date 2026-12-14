@@ -4,18 +4,18 @@
   "license": "MIT",
   "type": "module",
   "description": "pnpm workspace for the TypeScript packages in dots",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "typecheck:tooling": "tsc --noEmit",
     "lint": "eslint \"src/{pi,pi-kit}/**/*.{ts,mjs,js}\" eslint.config.mjs --max-warnings 0",
     "format:check": "prettier --check \"src/{pi,pi-kit}/**/*.{ts,mjs,js}\" eslint.config.mjs"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
-    "eslint": "10.16.0",
-    "prettier": "3.10.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "prettier": "3.10.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0",
+    "typescript-eslint": "8.75.0",
     "yaml": "2.9.1"
   }
 }
