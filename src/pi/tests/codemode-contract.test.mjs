@@ -21,7 +21,9 @@ test(
       registerTool(value) {
         tool = value;
       },
+      on() {},
       getAllTools: () => [],
+      getPendingNamespaces: () => [],
     });
     const args = {
       code: '// @options: {"timeout_ms": 10000}\nawait Promise.allSettled([tools.read({path:"example.ts"}), tools.read({path:"missing.ts"})]); text("script finished");',

@@ -17,6 +17,16 @@ const number = (value: number) => value.toLocaleString('en-US');
 // Labels only: never print prompt bodies, message content, or terminal controls.
 const label = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 
+const STATIC_HOST_SECTIONS = new Set([
+  'preamble',
+  'tools',
+  'rules',
+  'docs',
+  'project_context',
+  'skills',
+  'cwd',
+]);
+
 export function contextReport(
   pi: Pick<ExtensionAPI, 'getAllTools' | 'getActiveTools' | 'getSettings'>,
   ctx: Pick<
@@ -126,16 +136,25 @@ export function contextReport(
     if (count) files.push({name: file.path, tokens: count});
   }
   const sections: Row[] = [];
+  const hostSections: Row[] = [];
   for (const [name, content] of Object.entries(current?.sections ?? {})) {
-    if (!name.startsWith('dots_') || content === null) continue;
+    if (content === null || STATIC_HOST_SECTIONS.has(name)) continue;
     const count = take(content);
-    if (count) sections.push({name, tokens: count});
+    if (!count) continue;
+    (name.startsWith('dots_') ? sections : hostSections).push({
+      name,
+      tokens: count,
+    });
   }
-  for (const [name, items] of [
+  const groups: Array<readonly [string, readonly Row[]]> = [
     ['Instruction files', files],
     ['Skill catalog entries', skills],
     ['Companion sections', sections],
-  ] as const) {
+    ...(hostSections.length
+      ? ([['Host sections', hostSections]] as const)
+      : []),
+  ];
+  for (const [name, items] of groups) {
     lines.push(
       row(
         `${name} (${items.length})`,
@@ -143,7 +162,7 @@ export function contextReport(
         1,
       ),
     );
-    contributors(items, 2);
+    contributors([...items], 2);
   }
   lines.push(row('Other text / wrappers', tokens(remaining), 1));
 

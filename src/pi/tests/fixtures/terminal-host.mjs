@@ -687,7 +687,7 @@ async function workbenchFlow() {
     );
     if (scenario === 'frame') {
       await wait(
-        () => shows('accepted') && shows('exit 0'),
+        () => shows('background') && shows('exit 0'),
         'registered job receipt and completion',
       );
       send('E');

@@ -226,6 +226,35 @@ test('attributes effective companion sections from the transcript, not base host
   assert.doesNotMatch(report, /Private memory body|Base prompt omits/);
 });
 
+test('attributes dynamic host sections like codemode and model separately from companion sections', () => {
+  const {pi, ctx} = fixture({
+    sessionManager: {
+      buildSessionProjection: () => ({
+        messages: [
+          {
+            role: 'system',
+            content: '',
+            sections: {
+              preamble: 'Static preamble',
+              model: '<model>You are powered by Fixture.</model>',
+              codemode: '<codemode>PRIVATE_CODEMODE_LISTING</codemode>',
+              dots_rex: '<dots_rex>PRIVATE_REX_STATE</dots_rex>',
+            },
+            timestamp: 0,
+          },
+        ],
+      }),
+    },
+  });
+  const report = contextReport(pi, ctx);
+  assert.match(report, /Companion sections \(1\)/);
+  assert.match(report, /dots_rex/);
+  assert.match(report, /Host sections \(2\)/);
+  assert.match(report, /codemode/);
+  assert.match(report, /model/);
+  assert.doesNotMatch(report, /PRIVATE_CODEMODE_LISTING|PRIVATE_REX_STATE/);
+});
+
 test('recorded effective inventory is explicit about forced request-local overrides', () => {
   const {pi, ctx} = fixture({
     getSystemPrompt: () => 'PRIVATE_FORCED_OVERRIDE',
