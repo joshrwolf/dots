@@ -261,6 +261,7 @@ function parsePathSegments(d) {
       }
       cx = sx;
       cy = sy;
+      cmd = "";
     } else {
       break;
     }
@@ -429,6 +430,12 @@ function checkFile(filePath, { offline = false } = {}) {
       findings.push(`${label}: invalid or missing viewBox`);
     } else {
       vb = { x: vbParts[0], y: vbParts[1], w: vbParts[2], h: vbParts[3] };
+      if (svg.attrs["aria-hidden"] !== "true" && vb.w > 360) {
+        const minWidth = svg.attrs["min-width"]?.match(/^([\d.]+)px$/i);
+        if (!(Number(minWidth?.[1]) >= vb.w)) {
+          findings.push(`${label}: prevent label shrinkage with style="min-width:${vb.w}px" and a scrollable wrapper`);
+        }
+      }
     }
 
     // Tokenize SVG inner markup to track def-container depth and group translates
@@ -565,6 +572,15 @@ function checkFile(filePath, { offline = false } = {}) {
       }
     }
 
+    // Report small type once per figure, not once per label.
+    const small = texts.filter((t) => {
+      const size = t.attrs["font-size"];
+      return size && /^[\d.]+(px)?$/i.test(size) && Number.parseFloat(size) < 12;
+    });
+    if (small.length) {
+      findings.push(`${label}: ${small.length} labels below 12px, starting at line ${small[0].line} ("${small[0].text}"); shorten or remove secondary labels`);
+    }
+
     // ViewBox containment
     if (vb) {
       const tol = 2;
@@ -646,8 +662,15 @@ function checkFile(filePath, { offline = false } = {}) {
       }
     }
 
-    // 4b. Mask-before-node check
+    // A paper mask that straddles a zone edge erases part of the boundary.
     for (const m of labelMasks) {
+      for (const zone of zones) {
+        if (zone.order >= m.order || rectContains(zone, m, 0)) continue;
+        const { ox, oy } = rectOverlap(m, zone);
+        if (ox > 0 && oy > 0) {
+          findings.push(`${label} line ${m.line}: label mask crosses the zone border on line ${zone.line}; move it into open space`);
+        }
+      }
       for (const n of nodes) {
         if (n.order <= m.order) continue;
         // Badge chip completely inside a node is fine
@@ -772,6 +795,8 @@ function checkFile(filePath, { offline = false } = {}) {
         findings.push(
           `${label} line ${t.line}: text "${t.text}" (est ${Math.round(width)}px) overflows ${kind} (width ${Math.round(r.w)}px) by ~${Math.round(overflow)}px`
         );
+      } else if (Math.min(left - r.x, r.x + r.w - right) < 6) {
+        findings.push(`${label} line ${t.line}: "${t.text}" has less than 6px estimated side padding in ${kind}; widen or shorten`);
       }
     }
   });
