@@ -14,7 +14,7 @@ locked = true
 node = "26.15.0"
 pnpm = "12.29.0"
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
-"aqua:neovim/neovim" = "0.12.7"
+"aqua:neovim/neovim" = "0.13.0"
 "aqua:max-sixty/worktrunk" = "0.84.0"
 
 [monorepo]

@@ -1,14 +1,3 @@
--- Catch external edits when returning to files, even if a file watcher missed them.
--- Default autoread reloads clean buffers; checktime protects unsaved edits.
-vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "TermClose", "TermLeave" }, {
-  group = vim.api.nvim_create_augroup("dots.checktime", { clear = true }),
-  callback = function()
-    if vim.bo.buftype == "" then
-      vim.cmd.checktime()
-    end
-  end,
-})
-
 -- Restore once on ordinary file opens, never on reloads or hidden buffer loads.
 -- Keep this synchronous so explicit destinations (+line, search) win.
 vim.api.nvim_create_autocmd("BufWinEnter", {
@@ -37,8 +26,7 @@ vim.api.nvim_create_autocmd("BufWinEnter", {
 vim.api.nvim_create_autocmd("TextYankPost", {
   group = vim.api.nvim_create_augroup("dots.highlight_yank", { clear = true }),
   callback = function()
-    -- hl_op replaces on_yank in Neovim 0.13.
-    (vim.hl.hl_op or vim.hl.on_yank)()
+    vim.hl.hl_op()
   end,
 })
 
@@ -50,6 +38,6 @@ vim.api.nvim_create_autocmd("BufWritePre", {
       return
     end
     local path = vim.uv.fs_realpath(event.match) or event.match
-    vim.fn.mkdir(vim.fn.fnamemodify(path, ":p:h"), "p")
+    vim.fs.mkdir(vim.fs.dirname(path), { parents = true })
   end,
 })

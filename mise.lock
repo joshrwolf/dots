@@ -44,14 +44,14 @@ url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/8484
 provenance = "github-attestations"
 
 [[tools."aqua:neovim/neovim"]]
-version = "0.12.7"
+version = "0.13.0"
 backend = "aqua:neovim/neovim"
-specifiers = ["0.12.7"]
+specifiers = ["0.13.0"]
 
 [tools."aqua:neovim/neovim"."platforms.macos-arm64"]
-checksum = "sha256:465d836c7a5bf950f026c4f2debc4764f5699a26e56f431da098bcbbfeab2c70"
-url = "https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/neovim/neovim/releases/assets/817551864"
+checksum = "sha256:e7370c530d093f0e3091fb49a0251f541bfa2dcadc09f39acc78521e0f011c47"
+url = "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/neovim/neovim/releases/assets/856500099"
 
 [[tools."github:nextest-rs/nextest"]]
 version = "0.9.152"

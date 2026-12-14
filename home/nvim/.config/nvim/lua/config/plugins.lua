@@ -93,6 +93,7 @@ require("conform").setup({
     lua = { "stylua" },
     rust = { "rustfmt" },
     go = { "goimports" },
+    cue = { "cue_fmt" },
   },
   format_on_save = { timeout_ms = 2000, lsp_format = "never" },
 })

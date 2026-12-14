@@ -41,5 +41,5 @@ vim.api.nvim_create_autocmd("LspAttach", {
   end,
 })
 
--- LuaLS and gopls provide diagnostics directly; rust-analyzer also runs Clippy.
-vim.lsp.enable({ "lua_ls", "rust_analyzer", "gopls" })
+-- LuaLS, gopls, and cue provide diagnostics directly; rust-analyzer also runs Clippy.
+vim.lsp.enable({ "lua_ls", "rust_analyzer", "gopls", "cue" })
