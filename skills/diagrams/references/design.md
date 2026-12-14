@@ -1,26 +1,23 @@
-# Page design
+# Shared design language
 
-Use a quiet editorial page, not a dashboard. Put figures directly on the paper. Let space and alignment group related content. Separate sections with hairlines; reserve white surfaces for structured comparisons. No gradients, shadows, decorative badges or repeated card grids.
+Aim for an engineering paper, not a slide deck. Fit the drawing to the information. Start with the collapsed page: let the first useful figure appear immediately. Give each fact one home. A heading can name the question, a diagram show the mechanism and a sentence explain a consequence. Drop any layer that repeats another.
 
-## Visual hierarchy
+## Density and type
 
-- Paper `#f5f5f5`, ink `#2d3142`, secondary text and lines `#4f5d75`, decorative rules `#bfc0c0`. Use burnt orange `#bf4520` for the one change or path to notice; a faint tint can reinforce it. Keep the rest neutral. Use blue `#2e5aa8` for links or a distinct relationship only when useful. Never rely on color alone.
-- Instrument Serif regular for headlines (32–40px) and section headings (26–30px); italic for a rare marginal note. Geist for prose (16px, 1.55 line height) and labels. Geist Mono for literal values, commands and short eyebrows. Use a serif, system sans and monospace fallback respectively. Inline code usually needs no background, especially in titles.
-- Set a centered reading area around 1000px, prose around 65 characters wide. Let the opening picture appear without scrolling past an introduction. A short caption can name a consequence; omit the caption if the heading already does.
+- Center a reading column around 800px. Keep prose near 65 characters wide. Put figures directly on the page, separated by hairlines and about 16px of space. No hero band, repeated cards, shadows or ornamental illustrations.
+- Use Instrument Serif for a brief document title (28–32px). Use Geist for section headings (17–19px, medium), prose (15–16px) and labels. Use Geist Mono for identifiers, values and commands. Provide serif, system sans and monospace fallbacks. Keep long paths out of headlines.
+- A range with a reference tick can fit in 60–90px of height. Four actors can share a compact sequence. Let a real topology take more space. Remove framing, empty margins and duplicated legends before cutting information. Never reduce label size to fit a preset canvas.
+- Default to no paragraph below a figure. Keep a consequence or exception only if the drawing doesn't already show it. Keep essential scope visible. Put methods, runnable demos, full output and supporting tables in named `<details>`. Keep source links near evidence. Don't put agent guidance or chart-selection rationale on the page.
+
+## Color
+
+Paper `#f5f5f5`, ink `#2d3142`, secondary text and connectors `#4f5d75`, hairlines `#bfc0c0`. White distinguishes entities from the paper. Use burnt orange `#bf4520` for the changed path, exception or decision; a pale tint can reinforce it. Keep context neutral. Reserve blue `#2e5aa8` for links or a distinct relationship. Pair color with position, shape, line style or words.
 
 Optional font stylesheet:
 
 ```html
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap">
 ```
-
-## Information density
-
-Design the collapsed page first. Give each fact one home. Let the headline name the outcome, the picture explain how, and at most one short paragraph explain why it matters. Omit any layer that just repeats another. Put long identifiers in labels, not headlines. Prefer short parallel phrases in tables. Label disclosures by the question they answer.
-
-Use the evidence the user selected. For example, “Half the wait in the pilot” conveys both the win and its scope. A shared heading can establish context once for a whole comparison. Mark exceptions at the affected value. Keep qualifications that change the takeaway visible; move methods and supporting breakdowns into disclosures. Don't conflate a worked example, a measured average and a forecast. Keep source links near the evidence.
-
-For quantitative strips use **label, bar, total**, nothing below the bar. Prefer direct labels to a legend. Use a shared scale for comparable values and identify any normalization. Separate measured and modeled quantities with explicit labels plus a different mark (e.g. solid vs outlined). Draw an interval between its endpoints, not a bar at its midpoint. Keep sample size and selection criteria with the claim they qualify, not in a page-wide legend.
 
 ## Render review
 
