@@ -208,18 +208,26 @@ export function persistentPrompt(native: boolean): string {
     'Persistent mode is active for this session until turned off.',
     modeNote,
     '',
-    '- Carry the user’s authorized objective through to a verified result rather than stopping at an intermediate milestone.',
-    '- Before finishing, verify your changes and check for in-scope open loops (failing checks, unverified edits, awaited results). When blocked, try another in-scope approach before stopping.',
+    '- Carry the user’s authorized objective through to a verified result rather than stopping at an intermediate milestone or after a single item in a larger batch.',
+    '- Before finishing, verify your changes against the real local or remote checks and close in-scope open loops (failing checks, unverified edits, awaited results). When blocked, try another in-scope approach before stopping.',
     '- For external waits (CI, builds, remote jobs, task events), schedule a `wake` instead of busy-polling.',
     '- Persistence never broadens authorization: ask before making unrequested external state changes or expanding scope.',
     '- Never invent busywork or unrelated changes. Finish cleanly once the outcome is verified or when progress genuinely requires user input.',
   ].join('\n');
 }
 
-export function settlementNudge(): string {
+export type NudgeReason = 'failed_tool' | 'unverified_edit' | 'both';
+
+export function settlementNudge(reason: NudgeReason): string {
+  const lead =
+    reason === 'both'
+      ? 'Persistent mode check: files were modified without a subsequent passing check, and the last tool call failed.'
+      : reason === 'failed_tool'
+        ? 'Persistent mode check: the last tool call failed.'
+        : 'Persistent mode check: files were modified without a subsequent passing verification command.';
   return [
-    'Persistent mode check: verify whether the requested outcome is fully complete and checked, and whether any in-scope open loops remain.',
-    'If actionable in-scope work remains, continue now; if waiting on an external event, schedule a `wake`; if complete or genuinely blocked on user input, give your concise final response without extra tool calls.',
+    lead,
+    'If this is recoverable or verification is still needed within authorized scope, continue now; if waiting on an external event, schedule a `wake`; if genuinely blocked on user input or no check applies, explain briefly and finish without extra tool calls.',
   ].join(' ');
 }
 

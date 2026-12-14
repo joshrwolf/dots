@@ -15,6 +15,7 @@ import {
   settlementNudge,
   STATUS_KEY,
   statusBadge,
+  type NudgeReason,
   type PersistentConfig,
   type PersistentEntryData,
 } from './state.ts';
@@ -38,12 +39,14 @@ export default function (
 
   let config: PersistentConfig = DEFAULT_CONFIG;
   let continuations = 0;
-  let toolCallsSinceLastNudge = 0;
+  let unverifiedEdit = false;
+  let lastToolFailed = false;
   let wakeScheduledInRun = false;
 
   const resetRunCounters = () => {
     continuations = 0;
-    toolCallsSinceLastNudge = 0;
+    unverifiedEdit = false;
+    lastToolFailed = false;
     wakeScheduledInRun = false;
   };
 
@@ -88,9 +91,15 @@ export default function (
 
   pi.on('tool_result', event => {
     if (!config.enabled) return;
-    toolCallsSinceLastNudge += 1;
-    if (event.toolName === 'wake' && !event.isError) {
-      wakeScheduledInRun = true;
+    lastToolFailed = Boolean(event.isError);
+    if (!event.isError) {
+      if (event.toolName === 'write' || event.toolName === 'edit') {
+        unverifiedEdit = true;
+      } else if (event.toolName === 'bash' || event.toolName === 'codemode') {
+        unverifiedEdit = false;
+      } else if (event.toolName === 'wake') {
+        wakeScheduledInRun = true;
+      }
     }
   });
 
@@ -104,11 +113,19 @@ export default function (
     if (!config.enabled) return undefined;
     if (isNativePersistentModel(ctx.model)) return undefined;
     if (event.continue || event.outcome !== 'completed') return undefined;
-    if (wakeScheduledInRun || toolCallsSinceLastNudge === 0) return undefined;
+    if (wakeScheduledInRun) return undefined;
+    if (!unverifiedEdit && !lastToolFailed) return undefined;
     if (continuations >= config.maxContinuations) return undefined;
 
+    const reason: NudgeReason =
+      unverifiedEdit && lastToolFailed
+        ? 'both'
+        : lastToolFailed
+          ? 'failed_tool'
+          : 'unverified_edit';
     continuations += 1;
-    toolCallsSinceLastNudge = 0;
+    unverifiedEdit = false;
+    lastToolFailed = false;
     return {
       continue: true,
       entries: [
@@ -117,7 +134,7 @@ export default function (
           type: 'custom_message',
           customType: NUDGE_CUSTOM_TYPE,
           display: false,
-          content: settlementNudge(),
+          content: settlementNudge(reason),
         },
       ],
     };

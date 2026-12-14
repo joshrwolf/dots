@@ -277,7 +277,7 @@ test('native Astra uses before_provider_request and stands down in agent_before_
   assert.equal(settle, undefined);
 });
 
-test('Tier 2 settlement guard skips plain Q&A, nudges tool-using runs up to cap, and stands down for wake/outbox/abort', async () => {
+test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverified edits and tool failures up to cap, and stands down for wake/outbox/abort', async () => {
   const h = createHarness();
   await h.runCommand('on 2');
 
@@ -298,19 +298,33 @@ test('Tier 2 settlement guard skips plain Q&A, nudges tool-using runs up to cap,
     undefined,
   );
 
-  // 2. Tool-using run gets 1 nudge; text-only confirmation settles immediately.
+  // 2. Verified edit (write/edit followed by passing bash check) settles cleanly with zero nudges.
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
   h.emit('tool_result', {toolName: 'edit', isError: false});
-  const firstNudge = h.emit('agent_before_settle', {
+  h.emit('tool_result', {toolName: 'bash', isError: false});
+  assert.equal(
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'completed',
+      entries: [],
+    }),
+    undefined,
+  );
+
+  // 3. Unverified edit nudges once; text-only confirmation settles immediately.
+  h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
+  h.emit('tool_result', {toolName: 'edit', isError: false});
+  const editNudge = h.emit('agent_before_settle', {
     continue: false,
     outcome: 'completed',
     entries: [{type: 'custom', customType: 'prior'}],
   });
-  assert.equal(firstNudge.continue, true);
-  assert.equal(firstNudge.entries.length, 2);
-  assert.equal(firstNudge.entries[0].customType, 'prior');
-  assert.equal(firstNudge.entries[1].customType, NUDGE_CUSTOM_TYPE);
-  assert.equal(firstNudge.entries[1].display, false);
+  assert.equal(editNudge.continue, true);
+  assert.equal(editNudge.entries.length, 2);
+  assert.equal(editNudge.entries[0].customType, 'prior');
+  assert.equal(editNudge.entries[1].customType, NUDGE_CUSTOM_TYPE);
+  assert.equal(editNudge.entries[1].display, false);
+  assert.match(editNudge.entries[1].content, /without a subsequent passing verification/);
 
   // Model confirms without extra tool calls -> settles cleanly.
   assert.equal(
@@ -322,25 +336,36 @@ test('Tier 2 settlement guard skips plain Q&A, nudges tool-using runs up to cap,
     undefined,
   );
 
-  // 3. Multi-pass tool-using run hits cap (2) and then settles.
+  // 4. Failing tool call (and combined unverified edit + failed check) nudges up to cap (2) and then settles.
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
-  h.emit('tool_result', {toolName: 'bash', isError: false});
-  assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []})?.continue,
-    true,
-  );
-  h.emit('tool_result', {toolName: 'bash', isError: false});
-  assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []})?.continue,
-    true,
-  );
-  h.emit('tool_result', {toolName: 'bash', isError: false});
+  h.emit('tool_result', {toolName: 'edit', isError: false});
+  h.emit('tool_result', {toolName: 'bash', isError: true});
+  const bothNudge = h.emit('agent_before_settle', {
+    continue: false,
+    outcome: 'completed',
+    entries: [],
+  });
+  assert.equal(bothNudge?.continue, true);
+  assert.match(bothNudge.entries[0].content, /last tool call failed/);
+  assert.match(bothNudge.entries[0].content, /without a subsequent passing check/);
+
+  h.emit('tool_result', {toolName: 'bash', isError: true});
+  const failNudge = h.emit('agent_before_settle', {
+    continue: false,
+    outcome: 'completed',
+    entries: [],
+  });
+  assert.equal(failNudge?.continue, true);
+  assert.match(failNudge.entries[0].content, /last tool call failed/);
+
+  // Third failure hits cap (2) -> settles cleanly.
+  h.emit('tool_result', {toolName: 'bash', isError: true});
   assert.equal(
     h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []}),
     undefined,
   );
 
-  // 4. Successful wake stands down; failed wake does not.
+  // 5. Successful wake stands down; failed wake nudges.
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
   h.emit('tool_result', {toolName: 'wake', isError: true});
   assert.equal(
@@ -348,16 +373,16 @@ test('Tier 2 settlement guard skips plain Q&A, nudges tool-using runs up to cap,
     true,
   );
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
-  h.emit('tool_result', {toolName: 'bash', isError: false});
+  h.emit('tool_result', {toolName: 'edit', isError: false});
   h.emit('tool_result', {toolName: 'wake', isError: false});
   assert.equal(
     h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []}),
     undefined,
   );
 
-  // 5. Existing continuation (e.g. workers/outbox) or aborted/error outcome stands down.
+  // 6. Existing continuation (e.g. workers/outbox) or aborted/error outcome stands down.
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
-  h.emit('tool_result', {toolName: 'bash', isError: false});
+  h.emit('tool_result', {toolName: 'edit', isError: false});
   assert.equal(
     h.emit('agent_before_settle', {continue: true, outcome: 'completed', entries: []}),
     undefined,
