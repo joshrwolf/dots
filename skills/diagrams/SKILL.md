@@ -5,13 +5,15 @@ description: Use when the user explicitly requests creating or revising a diagra
 
 # Diagrams and visual explainers
 
-What should the reader be able to predict after seeing the picture? Draw the mechanism behind that prediction, not an inventory. Read [SVG composition](references/svg-grammar.md) and [page design](references/design.md) before drawing.
+Preserve the user's audience, prior knowledge and purpose across revisions. For advocacy, illustrate the strongest supported benefit; don't turn the brief into a neutral audit.
+
+Read [SVG composition](references/svg-grammar.md) and [page design](references/design.md) before drawing.
 
 - **Diagram:** one insight. Stop when the picture answers the question.
 - **Visual deep dive:** open with the answer and the simplest figure that demonstrates it. Zoom in on a concrete example. Keep names and visual roles stable, but change the composition when the question changes.
 - **Revision:** answer follow-ups about a living sheet in chat and refine the relevant view in place. Replace repetition rather than appending a Q&A or another summary.
 
-Skim just the headings and pictures. Use short sentence-case findings, not pitches. Delete narration from captions, cards and tables too. Allow at most one short paragraph per section for why, trade-offs or exceptions. Keep material caveats and the distinction between measured and projected results visible; put supporting detail in named `<details>`.
+Check the headings and pictures alone: one short sentence-case finding per view, no stronger than the evidence shown. Keep supporting detail in named `<details>`.
 
 ## Deliver and verify
 

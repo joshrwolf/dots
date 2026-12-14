@@ -11,7 +11,9 @@
 | When does the outcome differ? | Paired traces that share a starting point. Mark the first divergence. |
 | How much, or how uncertain? | Aligned bars, dots or intervals with a visible baseline and units. |
 
-These are examples, not required templates. Let position, length, enclosure or repetition do the explaining. A topology map is right when connections themselves are the answer. Use actual shapes when spatial structure matters. Test the draft by covering the prose: if every figure could take the same caption, rethink the composition.
+These are options, not a quota. Use a topology map when connections themselves are the answer. Use actual shapes when spatial structure matters.
+
+Read the drawing literally against the source. A shared outline implies a shared space; adjacent steps suggest an order; an arrow asserts a relationship. Separate alternatives or independent instances. Distinguish the direction of a request from the direction of what returns. If identity matters, repeat a distinguishing mark at both ends. Fix misleading geometry in the drawing rather than explaining it away in a caption.
 
 ## Draw at reading size
 

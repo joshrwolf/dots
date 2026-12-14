@@ -16,13 +16,15 @@ Optional font stylesheet:
 
 ## Information density
 
-Design the collapsed page first. Each section should add an insight, not fill a slot. Use short parallel phrases in comparison cells; move explanations out of the grid. If a reader has to read both columns end to end, show the difference directly instead. Label disclosures by the question they answer. Keep source links near the evidence.
+Design the collapsed page first. Give each fact one home. Let the headline name the outcome, the picture explain how, and at most one short paragraph explain why it matters. Omit any layer that just repeats another. Put long identifiers in labels, not headlines. Prefer short parallel phrases in tables. Label disclosures by the question they answer.
+
+Use the evidence the user selected. For example, “Half the wait in the pilot” conveys both the win and its scope. A shared heading can establish context once for a whole comparison. Mark exceptions at the affected value. Keep qualifications that change the takeaway visible; move methods and supporting breakdowns into disclosures. Don't conflate a worked example, a measured average and a forecast. Keep source links near the evidence.
 
 For quantitative strips use **label, bar, total**, nothing below the bar. Prefer direct labels to a legend. Use a shared scale for comparable values and identify any normalization. Separate measured and modeled quantities with explicit labels plus a different mark (e.g. solid vs outlined). Draw an interval between its endpoints, not a bar at its midpoint. Keep sample size and selection criteria with the claim they qualify, not in a page-wide legend.
 
 ## Render review
 
-Inspect the main path at desktop and split-screen widths (e.g. 1440 and 720px), then a narrow width if relevant. Look at the whole page for rhythm and at actual size for labels, wrapping and spacing. Check later sections as well as the opening. Expand key disclosures if possible. Does the eye land on the point first? Can the reader follow the picture without the caption? Are labels legible without zoom? Does only the wide figure or table scroll, not the page?
+Inspect the main path at desktop and split-screen widths (e.g. 1440 and 720px), then a narrow width if relevant. Look at the whole page for rhythm and at actual size for labels, wrapping and spacing. Check later sections as well as the opening. Expand key disclosures if possible. Does the eye land on the point first? Can the reader follow the picture without the caption? Trace each route through labels and boundaries: look for lines through words, missing glyphs and ambiguous crossings. Are labels legible without zoom? Does only the wide figure or table scroll, not the page?
 
 For example, with a fresh private scratch directory and an absolute file URL:
 
