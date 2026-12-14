@@ -1,3 +1,8 @@
 # Keep agent checkouts outside source directories. The full primary-checkout
 # path distinguishes separate clones without depending on remote metadata.
 worktree-path = "~/.wt{{ repo_path }}/{{ branch | sanitize }}"
+
+# Clone ignored caches only on copy-on-write filesystems (APFS/btrfs/XFS);
+# skip full copies on ext4/NTFS.
+[step.copy-ignored]
+reflink-only = true

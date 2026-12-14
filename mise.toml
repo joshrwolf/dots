@@ -1,4 +1,4 @@
-min_version = "2026.12.0"
+min_version = "2026.12.7"
 monorepo_root = true
 
 [settings]
@@ -15,7 +15,7 @@ node = "26.15.0"
 pnpm = "12.29.0"
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
 "aqua:neovim/neovim" = "0.12.7"
-"aqua:max-sixty/worktrunk" = "0.83.0"
+"aqua:max-sixty/worktrunk" = "0.84.0"
 
 [monorepo]
 config_roots = ["home", "src/*", "src/claude/*", "private/src/*"]
@@ -53,8 +53,8 @@ depends = ["doctor:platform"]
 run = ["mise doctor", "mise ls --current", "rustup show active-toolchain", 'want=$(sed -n "s/^channel = \"\(.*\)\"/\1/p" rust-toolchain.toml) && have=$(rustc --version | cut -d" " -f2) && test "$have" = "$want" || { echo "rustc $have on PATH ($(command -v rustc)) is not the rust-toolchain.toml pin $want" >&2; exit 1; }', "cargo clippy --version", "cargo fmt --version", "cc --version"]
 
 [tasks.audit]
-description = "Known vulnerabilities in the repository's and this machine's mise tools (OSV.dev)"
-run = "mise audit"
+description = "Known vulnerabilities across the monorepo's and this machine's mise tools (OSV.dev)"
+run = "mise audit --monorepo"
 
 [tasks."doctor:platform"]
 skip_if = 'test "$(uname -s)" != Darwin'

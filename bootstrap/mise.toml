@@ -1,10 +1,11 @@
-min_version = "2026.10.25"
+min_version = "2026.12.7"
 include = ["tools.toml", "packages.toml"]
 
 [settings]
 lockfile = false
 locked = false
 locked_scopes = ["project", "system"]
+shims.untrusted_config = "skip"
 task.run_auto_install = false
 dotfiles.root = "{{ config_source | canonicalize | dirname }}/../home"
 

@@ -33,15 +33,15 @@ url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua
 url_api = "https://api.github.com/repos/LuaLS/lua-language-server/releases/assets/635852571"
 
 [[tools."aqua:max-sixty/worktrunk"]]
-version = "0.83.0"
+version = "0.84.0"
 backend = "aqua:max-sixty/worktrunk"
-specifiers = ["0.83.0"]
+specifiers = ["0.84.0"]
 
 [tools."aqua:max-sixty/worktrunk"."platforms.macos-arm64"]
-checksum = "sha256:5e489089672b553b6277595875ef3479df011755153021c84def90eddaeef7b8"
-url = "https://github.com/max-sixty/worktrunk/releases/download/v0.83.0/worktrunk-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/776207071"
-provenance = "cosign"
+checksum = "sha256:ab996216f12c57803a791cdd94b19b46bc3110c9ae09149512be82bac9f8bed6"
+url = "https://github.com/max-sixty/worktrunk/releases/download/v0.84.0/worktrunk-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/max-sixty/worktrunk/releases/assets/848453257"
+provenance = "github-attestations"
 
 [[tools."aqua:neovim/neovim"]]
 version = "0.12.7"
