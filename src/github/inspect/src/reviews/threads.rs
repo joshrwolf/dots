@@ -827,11 +827,7 @@ pub fn reply(
         .add_pull_request_review_thread_reply
         .and_then(|p| p.comment)
         .ok_or_else(|| Error::InvalidResponse("GitHub omitted created reply comment".into()))?;
-    let resolved = if resolve_after {
-        resolve(provider, reference)?.resolved
-    } else {
-        false
-    };
+    let resolved = resolve_after && resolve(provider, reference)?.resolved;
     Ok(ReplyResult {
         reference: reference.clone(),
         comment_id: comment.id,

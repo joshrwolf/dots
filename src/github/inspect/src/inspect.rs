@@ -274,11 +274,9 @@ fn finish(
     let filtered: Vec<_> = all
         .into_iter()
         .filter(|check| {
-            options.name.map_or_else(
-                || {
-                    options.show_all
-                        || !matches!(check.bucket, CheckBucket::Pass | CheckBucket::Skipping)
-                },
+            options.name.map_or(
+                options.show_all
+                    || !matches!(check.bucket, CheckBucket::Pass | CheckBucket::Skipping),
                 |name| check.name.to_lowercase().contains(&name.to_lowercase()),
             )
         })
