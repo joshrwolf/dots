@@ -71,7 +71,7 @@ const config = {
       id: `file://${path.join(HERE, "pi-provider.mjs")}`,
       label: "pi-sonnet-linter",
       config: {
-        model: "anthropic/claude-sonnet-5-5",
+        model: "anthropic/claude-sonnet-5-6",
         thinking: "low",
         noTools: true,
         timeoutSec: 90,

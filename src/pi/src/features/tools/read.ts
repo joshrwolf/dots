@@ -91,7 +91,7 @@ export function projectRead(frame: ToolObservation): ReadModel {
     state.kind === 'result' &&
     (state.image ||
       (/\.(png|jpe?g|gif|webp|bmp)$/i.test(path) &&
-        /^Read image file \[/.test(text)));
+        /^Read image file (?:.+ )?\[/.test(text)));
   const details = frame.slot === 'result' ? frame.details : undefined;
   const detailRecord = record(details);
   const excerpt = readExcerpt(text, args, details);

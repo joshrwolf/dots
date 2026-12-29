@@ -3,8 +3,8 @@
   "tuiMode": "fullscreen",
   "defaultTools": ["+codemode"],
   "enabledModels": [
-    "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-opus-5-6",
+    "anthropic/claude-sonnet-5-6",
     "openai-codex/gpt-6.1-terra",
     "anthropic/claude-haiku-5-5",
     "anthropic/claude-fable-5-2",
@@ -15,9 +15,9 @@
   ],
   "compaction": {
     "modelOverrides": {
-      "anthropic/claude-opus-5-5": {"reserveTokens": 700000},
+      "anthropic/claude-opus-5-6": {"reserveTokens": 700000},
       "anthropic/claude-fable-5-2": {"reserveTokens": 700000},
-      "anthropic/claude-sonnet-5-5": {"reserveTokens": 700000},
+      "anthropic/claude-sonnet-5-6": {"reserveTokens": 700000},
       "anthropic/claude-haiku-5-5": {"reserveTokens": 700000}
     }
   },

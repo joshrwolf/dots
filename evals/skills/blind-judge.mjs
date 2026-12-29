@@ -26,7 +26,7 @@ for (const r of data.results?.results || []) {
 const judge = new PiProvider({
   id: "pi-blind-judge",
   config: {
-    model: "anthropic/claude-opus-5-5",
+    model: "anthropic/claude-opus-5-6",
     thinking: "medium",
     noTools: true,
     timeoutSec: 120,

@@ -4,7 +4,7 @@ providers:
   - id: file://./pi-provider.mjs
     label: no-go-skills
     config:
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       thinking: medium
       goWorkspace: true
       timeoutSec: 210
@@ -12,7 +12,7 @@ providers:
   - id: file://./pi-provider.mjs
     label: with-go-skills
     config:
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       thinking: medium
       goWorkspace: true
       preloadSkills:

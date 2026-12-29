@@ -68,7 +68,7 @@ export default class PiProvider {
   }
 
   async callApi(prompt) {
-    const model = this.config.model || "anthropic/claude-sonnet-5-5";
+    const model = this.config.model || "anthropic/claude-sonnet-5-6";
     const thinking = this.config.thinking || "medium";
     const noTools = Boolean(this.config.noTools);
     const preloadSkills = this.config.preloadSkills || [];

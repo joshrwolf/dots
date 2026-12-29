@@ -70,6 +70,17 @@ export function createToolRenderers<Model>(
     }
     let notify = context.invalidate;
     const view = presentation.create(() => notify());
+    let cached:
+      | {
+          readonly room: number;
+          readonly padding: number;
+          readonly source: readonly string[];
+          readonly lines: readonly string[];
+        }
+      | undefined;
+    const clearCache = () => {
+      cached = undefined;
+    };
     const row: Row = {
       view,
       resultSeen: false,
@@ -82,16 +93,36 @@ export function createToolRenderers<Model>(
       },
       call: {
         render: width => (row.resultSeen ? [] : render(width)),
-        invalidate: () => view.invalidate(),
+        invalidate: () => {
+          clearCache();
+          view.invalidate();
+        },
       },
-      result: {render, invalidate: () => view.invalidate()},
+      result: {
+        render,
+        invalidate: () => {
+          clearCache();
+          view.invalidate();
+        },
+      },
     };
     function render(width: number): readonly string[] {
       const padding = presentation.shell === 'self' ? row.padding : 0;
       const room = width - 2 * padding;
-      return room > 0
-        ? view.render(room).map(line => ' '.repeat(padding) + line)
-        : [];
+      if (room <= 0) return [];
+      const source = view.render(room);
+      if (padding === 0) return source;
+      if (
+        cached &&
+        cached.room === room &&
+        cached.padding === padding &&
+        cached.source === source
+      )
+        return cached.lines;
+      const pad = ' '.repeat(padding);
+      const lines = source.map(line => pad + line);
+      cached = {room, padding, source, lines};
+      return lines;
     }
     rows.set(context.state, row);
     return row;

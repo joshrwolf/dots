@@ -51,7 +51,7 @@ async function setup(
     JSON.stringify({
       extensions: [extension],
       defaultProvider: 'anthropic',
-      defaultModel: 'claude-opus-5-5',
+      defaultModel: 'claude-opus-5-6',
       defaultThinkingLevel: 'off',
       cacheWarming: 'off',
       compaction,
@@ -502,7 +502,7 @@ test(
         return requests.length === 1 ? 'tool' : 'ok';
       },
       {
-        modelOverrides: {'anthropic/claude-opus-5-5': {reserveTokens: 700_000}},
+        modelOverrides: {'anthropic/claude-opus-5-6': {reserveTokens: 700_000}},
         keepRecentTokens: 0,
       },
     );

@@ -481,7 +481,7 @@ mod tests {
             label: label.into(),
             status: Status::Done,
             cwd: cwd.into(),
-            model: Some("anthropic/claude-opus-5-5".into()),
+            model: Some("anthropic/claude-opus-5-6".into()),
             owner_session: None,
             session_file: None,
             updated_at,
@@ -527,7 +527,7 @@ mod tests {
             start_of(big, "importer-with-a-long-label"),
             start_of(fix, "fixer")
         );
-        assert_eq!(start_of(big, "opus-5-5"), start_of(fix, "opus-5-5"));
+        assert_eq!(start_of(big, "opus-5-6"), start_of(fix, "opus-5-6"));
         assert!(big.contains("+1 worker"), "{big}");
         assert!(!docs.contains("done") && !docs.contains("opus"), "{docs}");
     }

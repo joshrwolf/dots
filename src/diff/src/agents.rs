@@ -125,7 +125,7 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    /// Its label and model, as the switcher names it: `fix · opus-5-5`.
+    /// Its label and model, as the switcher names it: `fix · opus-5-6`.
     pub(crate) fn name(&self) -> String {
         match self.model_name() {
             Some(model) => format!("{} · {model}", self.label),
@@ -133,7 +133,7 @@ impl Worker {
         }
     }
 
-    /// The model without its provider or family prefix: `opus-5-5`.
+    /// The model without its provider or family prefix: `opus-5-6`.
     pub(crate) fn model_name(&self) -> Option<&str> {
         let model = self.model.as_deref()?;
         let model = model.rsplit('/').next().unwrap_or(model);
@@ -439,7 +439,7 @@ mod tests {
             label: id.into(),
             status,
             cwd: cwd.into(),
-            model: Some("anthropic/claude-opus-5-5".into()),
+            model: Some("anthropic/claude-opus-5-6".into()),
             owner_session: Some("/s/p.jsonl".into()),
             session_file: Some(format!("/s/{id}.jsonl")),
             updated_at: at,
@@ -467,7 +467,7 @@ mod tests {
         conn.execute_batch(schema).expect("schema");
         conn.execute_batch(
             "insert into workers (id, root, owner_session, label, state, cwd, model, started_at, last_event_at, updated_at, session_file, pid) values
-               ('w-1', 'w-1', '/s/p.jsonl', 'fix', 'running', '/nowhere', 'anthropic/claude-opus-5-5', 1, 2, 3, '/s/w-1.jsonl', 9),
+               ('w-1', 'w-1', '/s/p.jsonl', 'fix', 'running', '/nowhere', 'anthropic/claude-opus-5-6', 1, 2, 3, '/s/w-1.jsonl', 9),
                ('w-2', 'w-2', '/s/p.jsonl', 'gone', 'asking', '/nowhere', null, 1, 2, 4, null, 10),
                ('w-3', 'w-3', '/s/p.jsonl', 'old', 'completed', '/nowhere', null, 1, 2, 5, null, 10);",
         )
@@ -481,7 +481,7 @@ mod tests {
                 label: "fix".into(),
                 status: Status::Running,
                 cwd: "/nowhere".into(),
-                model: Some("anthropic/claude-opus-5-5".into()),
+                model: Some("anthropic/claude-opus-5-6".into()),
                 owner_session: Some("/s/p.jsonl".into()),
                 session_file: Some("/s/w-1.jsonl".into()),
                 updated_at: 3,
@@ -536,7 +536,7 @@ mod tests {
         assert!(!owners[0].busy());
         let feat: Vec<&str> = owners[1].workers.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(feat, ["live", "newer", "old"], "live first, then newest");
-        assert_eq!(owners[1].names(), ["live · opus-5-5", "+2 workers"]);
+        assert_eq!(owners[1].names(), ["live · opus-5-6", "+2 workers"]);
         assert!(owners[1].busy());
         assert_eq!(owners[2].lead().map(|w| w.id.as_str()), Some("ask"));
         assert_eq!(snapshot.owners(&[]), []);

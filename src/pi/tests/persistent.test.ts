@@ -22,7 +22,10 @@ type Handler = (event: any, ctx: any) => any;
 
 function createHarness(env: NodeJS.ProcessEnv = {}) {
   const handlers = new Map<string, Handler[]>();
-  const commands = new Map<string, {handler: (args: string, ctx: any) => Promise<void>}>();
+  const commands = new Map<
+    string,
+    {handler: (args: string, ctx: any) => Promise<void>}
+  >();
   const appended: Array<{customType: string; data: unknown}> = [];
   const statuses: Array<{key: string; value: string | undefined}> = [];
   const workingMessages: Array<string | undefined> = [];
@@ -34,7 +37,10 @@ function createHarness(env: NodeJS.ProcessEnv = {}) {
       list.push(handler);
       handlers.set(event, list);
     },
-    registerCommand(name: string, spec: {handler: (args: string, ctx: any) => Promise<void>}) {
+    registerCommand(
+      name: string,
+      spec: {handler: (args: string, ctx: any) => Promise<void>},
+    ) {
       commands.set(name, spec);
     },
     appendEntry(customType: string, data?: unknown) {
@@ -147,10 +153,13 @@ test('parseCommandArgs handles toggle, on/off, cap bounds, status, and errors', 
     kind: 'update',
     next: {enabled: true, maxContinuations: 6},
   });
-  assert.deepEqual(parseCommandArgs('off', {enabled: true, maxContinuations: 6}), {
-    kind: 'update',
-    next: {enabled: false, maxContinuations: 6},
-  });
+  assert.deepEqual(
+    parseCommandArgs('off', {enabled: true, maxContinuations: 6}),
+    {
+      kind: 'update',
+      next: {enabled: false, maxContinuations: 6},
+    },
+  );
   assert.deepEqual(parseCommandArgs('status', base), {kind: 'status'});
   assert.equal(parseCommandArgs('on 0', base).kind, 'error');
   assert.equal(parseCommandArgs('on 11', base).kind, 'error');
@@ -331,7 +340,10 @@ test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverifi
   assert.equal(editNudge.entries[0].customType, 'prior');
   assert.equal(editNudge.entries[1].customType, NUDGE_CUSTOM_TYPE);
   assert.equal(editNudge.entries[1].display, false);
-  assert.match(editNudge.entries[1].content, /without a subsequent passing verification/);
+  assert.match(
+    editNudge.entries[1].content,
+    /without a subsequent passing verification/,
+  );
 
   // Model confirms without extra tool calls -> settles cleanly.
   assert.equal(
@@ -354,7 +366,10 @@ test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverifi
   });
   assert.equal(bothNudge?.continue, true);
   assert.match(bothNudge.entries[0].content, /last tool call failed/);
-  assert.match(bothNudge.entries[0].content, /without a subsequent passing check/);
+  assert.match(
+    bothNudge.entries[0].content,
+    /without a subsequent passing check/,
+  );
 
   h.emit('tool_result', {toolName: 'bash', isError: true});
   const failNudge = h.emit('agent_before_settle', {
@@ -368,7 +383,11 @@ test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverifi
   // Third failure hits cap (2) -> settles cleanly.
   h.emit('tool_result', {toolName: 'bash', isError: true});
   assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []}),
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'completed',
+      entries: [],
+    }),
     undefined,
   );
 
@@ -376,14 +395,22 @@ test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverifi
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
   h.emit('tool_result', {toolName: 'wake', isError: true});
   assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []})?.continue,
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'completed',
+      entries: [],
+    })?.continue,
     true,
   );
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
   h.emit('tool_result', {toolName: 'edit', isError: false});
   h.emit('tool_result', {toolName: 'wake', isError: false});
   assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'completed', entries: []}),
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'completed',
+      entries: [],
+    }),
     undefined,
   );
 
@@ -391,15 +418,27 @@ test('Tier 2 settlement guard skips verified runs and plain Q&A, nudges unverifi
   h.emit('before_agent_start', {systemPromptOptions: {sections: {}}});
   h.emit('tool_result', {toolName: 'edit', isError: false});
   assert.equal(
-    h.emit('agent_before_settle', {continue: true, outcome: 'completed', entries: []}),
+    h.emit('agent_before_settle', {
+      continue: true,
+      outcome: 'completed',
+      entries: [],
+    }),
     undefined,
   );
   assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'aborted', entries: []}),
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'aborted',
+      entries: [],
+    }),
     undefined,
   );
   assert.equal(
-    h.emit('agent_before_settle', {continue: false, outcome: 'error', entries: []}),
+    h.emit('agent_before_settle', {
+      continue: false,
+      outcome: 'error',
+      entries: [],
+    }),
     undefined,
   );
 });

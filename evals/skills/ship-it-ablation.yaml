@@ -4,7 +4,7 @@ providers:
   - id: file://./pi-provider.mjs
     label: no-skills
     config:
-      model: anthropic/claude-sonnet-5-5
+      model: anthropic/claude-sonnet-5-6
       thinking: medium
       noTools: true
       timeoutSec: 120
@@ -12,7 +12,7 @@ providers:
   - id: file://./pi-provider.mjs
     label: with-ship-it
     config:
-      model: anthropic/claude-sonnet-5-5
+      model: anthropic/claude-sonnet-5-6
       thinking: medium
       noTools: true
       preloadSkills:

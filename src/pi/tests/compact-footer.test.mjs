@@ -248,7 +248,10 @@ test('persistent status renders inline on the main footer row without adding a s
   };
   const nativeLines = footer.render(120);
   assert.equal(nativeLines.length, 1);
-  assert.match(plain(nativeLines), /gpt-6\.3-astra  ∞ persistent  ━━━─────── 25%/);
+  assert.match(
+    plain(nativeLines),
+    /gpt-6\.3-astra  ∞ persistent  ━━━─────── 25%/,
+  );
   assert.doesNotMatch(plain(nativeLines), /✦ medium/);
 
   // Other extension statuses still render normally on the status row.

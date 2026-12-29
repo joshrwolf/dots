@@ -11,11 +11,11 @@ locked = true
 # Native lockfiles still own application dependencies. These are build/test SDKs.
 # Rustup selects the Rust toolchain from rust-toolchain.toml.
 [tools]
-node = "26.15.0"
-pnpm = "12.29.0"
-"github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
+node = "26.15.1"
+pnpm = "12.31.0"
+"github:nextest-rs/nextest" = { version = "0.9.154", version_prefix = "cargo-nextest-" }
 "aqua:neovim/neovim" = "0.13.0"
-"aqua:max-sixty/worktrunk" = "0.84.0"
+"aqua:max-sixty/worktrunk" = "0.85.1"
 
 [monorepo]
 config_roots = ["home", "src/*", "src/claude/*", "private/src/*"]

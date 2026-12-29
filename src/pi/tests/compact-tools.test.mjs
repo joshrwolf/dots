@@ -156,7 +156,7 @@ test('read surfaces imageUnsupportedByModel warnings while collapsed', () => {
   const component = row('read', {path: 'diagram.png'});
   component.updateResult({
     content: [
-      {type: 'text', text: 'Read image file [image/png]'},
+      {type: 'text', text: 'Read image file diagram.png [image/png]'},
       {type: 'image', data: '', mimeType: 'image/png'},
     ],
     details: {imageUnsupportedByModel: 'text-only-model'},
@@ -220,7 +220,7 @@ test('consecutive reads group into one lead row and hide trailing plain reads wh
   const img = makeRead('r4', '/project/pic.png');
   img.updateResult({
     content: [
-      {type: 'text', text: 'Read image file [image/png]'},
+      {type: 'text', text: 'Read image file pic.png [image/png]'},
       {type: 'image', data: '', mimeType: 'image/png'},
     ],
     details: undefined,
@@ -429,7 +429,7 @@ test('image blocks and their notes are left to Pi, not treated as numbered sourc
     content: [
       {
         type: 'text',
-        text: 'Read image file [image/png]\nImage dimensions: 1x1',
+        text: 'Read image file example.png [image/png]\nImage dimensions: 1x1',
       },
       {
         type: 'image',
@@ -447,9 +447,27 @@ test('image blocks and their notes are left to Pi, not treated as numbered sourc
   assert.doesNotMatch(plain(component.render(120)), /iVBOR|1  Read image/);
   assert.deepEqual(image, original);
   component.updateResult(
-    result('Read image file [image/png]\nPreview unavailable'),
+    result('Read image file example.png [image/png]\nPreview unavailable'),
   );
+  assert.match(plain(component.render(120)), /image/);
   assert.match(plain(component.render(120)), /Preview unavailable/);
+  assert.doesNotMatch(plain(component.render(120)), /1  Read image/);
+  component.updateResult(
+    result('Read image file [image/png]\nLegacy preview unavailable'),
+  );
+  assert.match(plain(component.render(120)), /image/);
+  assert.match(plain(component.render(120)), /Legacy preview unavailable/);
+});
+
+test('unchanged self-rendered tool rows keep line-array identity across frames', () => {
+  const component = row('bash', {command: 'echo hi'});
+  component.updateResult(result('hi\n'));
+  const first = component.render(100);
+  const second = component.render(100);
+  assert.equal(second, first);
+  const resized = component.render(80);
+  assert.notEqual(resized, first);
+  assert.equal(component.render(80), resized);
 });
 
 test('read errors and empty results remain clear', () => {

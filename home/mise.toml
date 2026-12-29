@@ -1,8 +1,8 @@
 # Repository configuration-check tools are separate from machine runtime selection.
 [tools]
-"aqua:JohnnyMorganz/StyLua" = "2.6.0"
-"aqua:LuaLS/lua-language-server" = "3.19.2"
-"aqua:Kampfkarren/selene" = "0.32.0"
+"aqua:JohnnyMorganz/StyLua" = "2.7.0"
+"aqua:LuaLS/lua-language-server" = "3.19.4"
+"aqua:Kampfkarren/selene" = "0.33.0"
 
 # Rex Lua runs in Rex's own interpreter, which `rex do` reaches only through a
 # server, so the tests run on a disposable one with an empty config and no
